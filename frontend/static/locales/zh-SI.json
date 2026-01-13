@@ -600,6 +600,8 @@
   "One active order #{{orderID}}": "一个活跃的订单#{{orderID}}",
   "Receive notifications via HTTP POST to your own .onion server.": "Receive notifications via HTTP POST to your own .onion server.",
   "Relay URL (ws/wss .onion only)": "Relay URL (ws/wss .onion only)",
+  "Routing Budget (PPM)": "Routing Budget (PPM)",
+  "Routing budget for the reward payment. Higher values may help if payment fails.": "Routing budget for the reward payment. Higher values may help if payment fails.",
   "Submit": "提交",
   "Telegram enabled": "电报已启用",
   "There it goes!": "那就这样！",

@@ -600,6 +600,8 @@
   "One active order #{{orderID}}": "มี 1 คำสั่งซื้อที่กำลังดำเนินการอยู่ #{{orderID}}",
   "Receive notifications via HTTP POST to your own .onion server.": "Receive notifications via HTTP POST to your own .onion server.",
   "Relay URL (ws/wss .onion only)": "Relay URL (ws/wss .onion only)",
+  "Routing Budget (PPM)": "Routing Budget (PPM)",
+  "Routing budget for the reward payment. Higher values may help if payment fails.": "Routing budget for the reward payment. Higher values may help if payment fails.",
   "Submit": "ส่งข้อมูล",
   "Telegram enabled": "เปิดใช้ Telegram แล้ว",
   "There it goes!": "นั่นไง!",

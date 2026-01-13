@@ -165,6 +165,7 @@ class Robot {
   fetchReward = async (
     federation: Federation,
     signedInvoice: string,
+    routingBudgetPPM?: number,
   ): Promise<null | {
     bad_invoice?: string;
     successful_withdrawal?: boolean;
@@ -173,13 +174,17 @@ class Robot {
 
     const coordinator = federation.getCoordinator(this.shortAlias);
     if (!coordinator || !coordinator.url) return {};
+    const body: { invoice: string; routing_budget_ppm?: number } = {
+      invoice: signedInvoice,
+    };
+    if (routingBudgetPPM !== undefined) {
+      body.routing_budget_ppm = routingBudgetPPM;
+    }
     const data = (await apiClient
       .post(
         coordinator.url,
         '/api/reward/',
-        {
-          invoice: signedInvoice,
-        },
+        body,
         { tokenSHA256: this.tokenSHA256 },
       )
       .catch((e) => {
