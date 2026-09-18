@@ -101,7 +101,7 @@ class Nostr:
             Tag.parse(
                 [
                     "order_id",
-                    f"{config('COORDINATOR_ALIAS', cast=str).lower()}/{order.id}",
+                    f"{get_federation_short_alias()}/{order.id}",
                 ]
             ),
             Tag.parse(["status", str(order.status)]),
