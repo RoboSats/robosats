@@ -7,7 +7,7 @@ class Migration(migrations.Migration):
     dependencies = [
         (
             "api",
-            "0059_merge_0058_alter_order_logs_0058_lnpayment_concept_community_donation",
+            "0061_add_nostr_forward_fields",
         ),
     ]
 
