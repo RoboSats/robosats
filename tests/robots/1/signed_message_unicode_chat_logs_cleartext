@@ -1,0 +1,53 @@
+{
+  "statement": "simplex: https://simplex.example/convo#ácentuação-🤖 \n\n Sou o maker (vendedor). O taker marcou fiat enviado, mas não recebi nada — o comprovante que anexou no chat não corresponde à conta informada. Anexo o histórico completo do chat como evidência.",
+  "messages": [
+    {
+      "index": 1,
+      "encryptedMessage": "-----BEGIN PGP MESSAGE-----\nhQIMAzLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0\nTo9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+\n9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvKlAb2RsHi9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvK\n=abcd\n-----END PGP MESSAGE-----",
+      "plainTextMessage": "Olá! Tudo bem? Vou enviar os 120 reais por pix em seguida.",
+      "validSignature": true,
+      "userNick": "RelativoCuiewave",
+      "time": "2026-11-28 11:11:00"
+    },
+    {
+      "index": 2,
+      "encryptedMessage": "-----BEGIN PGP MESSAGE-----\nhQIMAzLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0\nTo9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+\n9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvKlAb2RsHi9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvK\n=abcd\n-----END PGP MESSAGE-----",
+      "plainTextMessage": "Mensagem 2 com acentuação: após a confirmação, o valor será liberado.",
+      "validSignature": true,
+      "userNick": "AgressivelyCalmApe",
+      "time": "2026-11-28 12:12:00"
+    },
+    {
+      "index": 3,
+      "encryptedMessage": "-----BEGIN PGP MESSAGE-----\nhQIMAzLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0\nTo9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+\n9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvKlAb2RsHi9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvK\n=abcd\n-----END PGP MESSAGE-----",
+      "plainTextMessage": "Mensagem 3 com acentuação: após a confirmação, o valor será liberado.",
+      "validSignature": true,
+      "userNick": "RelativoCuiewave",
+      "time": "2026-11-28 13:13:00"
+    },
+    {
+      "index": 4,
+      "encryptedMessage": "-----BEGIN PGP MESSAGE-----\nhQIMAzLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0\nTo9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+\n9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvKlAb2RsHi9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvK\n=abcd\n-----END PGP MESSAGE-----",
+      "plainTextMessage": "Já fiz o pix das Gregorianas 🤖 — pode conferir, o comprovante tem acentuaçãoção mesmo, é isso.",
+      "validSignature": true,
+      "userNick": "AgressivelyCalmApe",
+      "time": "2026-11-28 14:14:00"
+    },
+    {
+      "index": 5,
+      "encryptedMessage": "-----BEGIN PGP MESSAGE-----\nhQIMAzLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0\nTo9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+\n9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvKlAb2RsHi9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvK\n=abcd\n-----END PGP MESSAGE-----",
+      "plainTextMessage": "Mensagem 5 com acentuação: após a confirmação, o valor será liberado.",
+      "validSignature": true,
+      "userNick": "RelativoCuiewave",
+      "time": "2026-11-28 15:15:00"
+    },
+    {
+      "index": 6,
+      "encryptedMessage": "-----BEGIN PGP MESSAGE-----\nhQIMAzLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0RuLoFi/c5WzQtKnEh+b4VyPsJmDg9a3UxOrIlCf8Z2TwNqHkBe7Y1SvMpGjAd6X0\nTo9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+To9Sn8Rm7Ql6Pk5Oj4Ni3Mh2Lg1Kf0JezIdyHcxGbwFavEZuDYtCXsBWrAVq/Up+\n9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvKlAb2RsHi9YzOpEf6VwLmBc3StIj+Z0PqFg7WxMnCd4TuJk/a1QrGh8XyNoDe5UvK\n=abcd\n-----END PGP MESSAGE-----",
+      "plainTextMessage": "Mensagem 6 com acentuação: após a confirmação, o valor será liberado.",
+      "validSignature": true,
+      "userNick": "AgressivelyCalmApe",
+      "time": "2026-11-28 16:16:00"
+    }
+  ]
+}

@@ -27,7 +27,14 @@ external call (config lookups, HTTP session, file I/O) is mocked via `unittest.m
   `chat_logs_pub_key` + `signed_message_chat_logs` + `signed_message_chat_logs_cleartext`
   fixtures — a clearsigned dispute statement with attached chat logs whose cleartext has
   lines starting with `-`, generated once with the frontend's own openpgp.js build and
-  self-verified before committing; do not regenerate them with `gpg --clearsign` at test
+  self-verified before committing; the unicode test uses `pub_key` +
+  `signed_message_unicode_chat_logs` + `signed_message_unicode_chat_logs_cleartext` — an
+  accented/emoji attach-logs statement, LF-normalized like every fixture (the
+  mixed-line-ending pre-commit hook rewrites CRLF files); the test synthesizes the CRLF
+  armor body openpgp.js emits on the wire at runtime, so the CRLF normalization path is
+  exercised on every run without committing a line-ending-sensitive file; same
+  provenance; do not
+  regenerate any of them with `gpg --clearsign` at test
   time — runtime gpg signing was flaky in CI), `is_valid_token`,
   `objects_to_hyperlinks`. `base91_to_hex`/`hex_to_base91` are tested with `decode`/`encode`
   themselves mocked out — the actual base91 codec is **not** exercised here, only the wrapper
