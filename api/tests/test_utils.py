@@ -438,6 +438,34 @@ class TestUtils(TestCase):
         self.assertFalse(valid)
         self.assertIsNone(message)
 
+    def test_verify_signed_message_undoes_dash_escaping(self):
+        """
+        Fixture generated with the frontend's own openpgp.js build: a dispute
+        statement JSON with attached chat logs whose cleartext contains lines
+        starting with '-'. The expected-cleartext fixture holds the pre-signing
+        text for byte-exact comparison after unescaping.
+        """
+        with open("tests/robots/1/chat_logs_pub_key", "r") as file:
+            pub_key = file.read()
+        with open("tests/robots/1/signed_message_chat_logs", "r") as file:
+            signed_message = file.read()
+        with open("tests/robots/1/signed_message_chat_logs_cleartext", "r") as file:
+            expected_cleartext = file.read()
+
+        valid, extracted = verify_signed_message(pub_key, signed_message)
+
+        self.assertTrue(valid)
+        self.assertEqual(extracted, expected_cleartext.strip())
+        self.assertEqual(extracted.splitlines()[0], "- attached chat log item")
+        self.assertIn("-- end of log", extracted)
+        json_lines = "\n".join(extracted.splitlines()[1:-1])
+        parsed = json.loads(json_lines)
+        self.assertTrue(
+            parsed["messages"][0]["encryptedMessage"].startswith(
+                "-----BEGIN PGP MESSAGE-----"
+            )
+        )
+
     def test_base91_to_hex(self):
         base91_str = "base91_string"
         with patch("api.utils.decode") as mock_decode:

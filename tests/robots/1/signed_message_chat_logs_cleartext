@@ -1,0 +1,15 @@
+- attached chat log item
+{
+  "statement": "simplex: https://simplex.example/link \n\n My statement about the dispute.",
+  "messages": [
+    {
+      "index": 1,
+      "encryptedMessage": "-----BEGIN PGP MESSAGE-----\nqABCbase64==\n-----END PGP MESSAGE-----",
+      "plainTextMessage": "check the proof",
+      "validSignature": true,
+      "userNick": "peerNick",
+      "time": "2026-11-29 00:00:00"
+    }
+  ]
+}
+-- end of log

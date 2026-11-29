@@ -641,7 +641,11 @@ def verify_signed_message(pub_key, signed_message):
     if verified.valid and verified.fingerprint == import_result.fingerprints[0]:
         header = "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n"
         footer = "-----BEGIN PGP SIGNATURE-----"
-        cleartext_message = signed_message.split(header)[1].split(footer)[0].strip()
+        cleartext_message = signed_message.split(header)[1].split(footer)[0]
+        cleartext_message = "\n".join(
+            line[2:] if line.startswith("- ") else line
+            for line in cleartext_message.split("\n")
+        ).strip()
 
         return True, cleartext_message
     else:

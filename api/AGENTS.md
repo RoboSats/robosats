@@ -81,6 +81,10 @@ Wire format (byte-exact; mirrored in `frontend/src/utils/actionSignature.ts`):
 - `submit_statement` carries two signatures: the action signature above **and** the
   `statement` field is itself a cleartext-signed payload (invoice pattern) — the view
   extracts the text with `verify_signed_message` before `Logics.dispute_statement`.
+  `verify_signed_message` undoes the RFC4880 dash-escaping (`"- "` prefix) openpgp.js/gpg
+  apply to cleartext lines starting with `-` — attached dispute chat logs (JSON with
+  embedded `PGP MESSAGE` armor) are full of such lines, and the coordinator must receive
+  the payload byte-faithful to what the client signed.
 - `update_invoice`/`update_address` keep their pre-existing per-payload signature checks,
   now alongside the uniform action signature.
 - `validate_action_signature(user, expected_content, signature)` and
