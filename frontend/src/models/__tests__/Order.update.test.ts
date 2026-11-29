@@ -1,5 +1,9 @@
 import Order from '../Order.model';
 
+jest.mock('../../pgp', () => ({
+  signCleartextMessage: jest.fn(),
+}));
+
 const routingFailed = { status: 15, retries: 0, invoice_expired: true, failure_reason: 'No route' };
 
 describe('Order.update — payout failure fields', () => {
