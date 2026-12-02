@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Checkbox,
@@ -18,6 +18,10 @@ import { GarageContext, UseGarageStoreType } from '../../../contexts/GarageConte
 import { EncryptedChatMessage, ServerMessage } from '../EncryptedChat';
 import { decryptMessage, signCleartextMessage } from '../../../pgp';
 import { SubmitActionProps } from '../index';
+import {
+  DISPUTE_STATEMENT_MAX_LENGTH,
+  buildDisputeStatement,
+} from '../../../utils/disputeStatement';
 
 export interface DisputeForm {
   statement: string;
@@ -36,6 +40,11 @@ export const defaultDispute: DisputeForm = {
   badContact: '',
   badStatement: '',
 };
+
+type ChatLogState = 'idle' | 'loading' | 'loaded' | 'failed';
+
+const CHAT_LOG_RETRY_MS = 5000;
+const CHAT_LOG_MAX_ATTEMPTS = 4;
 
 interface DisputePromptProps {
   submitAction: (propr: SubmitActionProps) => void;
@@ -59,10 +68,140 @@ export const DisputePrompt = ({
   const contactMethods: Contact = federation.getCoordinator(shortAlias)?.contact ?? {};
 
   const [messages, setMessages] = useState<EncryptedChatMessage[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [logState, setLogState] = useState<ChatLogState>('idle');
+  const [loading, setLoading] = useState<boolean>(false);
+  const messagesRef = useRef<EncryptedChatMessage[]>([]);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (dispute.badStatement !== '') setLoading(false);
+  }, [dispute.badStatement]);
+
+  useEffect(() => {
+    if (order.statement_submitted) setLoading(false);
+  }, [order.statement_submitted]);
+
+  const mergeMessages = (decrypted: EncryptedChatMessage[]): EncryptedChatMessage[] => {
+    const merged = [...messagesRef.current];
+    decrypted.forEach((message) => {
+      const existing = merged.find((item) => item.index === message.index);
+      if (existing != null) {
+        merged[merged.indexOf(existing)] = message;
+      } else {
+        merged.push(message);
+      }
+    });
+    merged.sort((a, b) => a.index - b.index);
+    messagesRef.current = merged;
+    setMessages(merged);
+    return merged;
+  };
+
+  const decryptMessages = async (
+    serverMessages: ServerMessage[],
+    peerPubKey: string,
+  ): Promise<{ decrypted: EncryptedChatMessage[]; failed: number }> => {
+    const slot = garage.getSlot();
+    const robot = slot?.getRobot(shortAlias);
+    const decrypted: EncryptedChatMessage[] = [];
+    let failed = 0;
+
+    if (slot && robot) {
+      for (const dataFromServer of serverMessages) {
+        if (dataFromServer.message.substring(0, 27) === `-----BEGIN PGP MESSAGE-----`) {
+          const senderPubKey = dataFromServer.nick === order.ur_nick ? robot.pubKey : peerPubKey;
+          if (!senderPubKey || !robot.encPrivKey || !slot.token) {
+            failed += 1;
+            continue;
+          }
+          try {
+            const decryptedData = await decryptMessage(
+              dataFromServer.message.split('\\').join('\n'),
+              senderPubKey,
+              robot.encPrivKey,
+              slot.token,
+            );
+            decrypted.push({
+              index: dataFromServer.index,
+              encryptedMessage: dataFromServer.message.split('\\').join('\n'),
+              plainTextMessage: decryptedData.decryptedMessage,
+              validSignature: decryptedData.validSignature,
+              userNick: dataFromServer.nick,
+              time: dataFromServer.time,
+            });
+          } catch {
+            failed += 1;
+          }
+        }
+      }
+    }
+
+    return { decrypted, failed };
+  };
+
+  const scheduleRetry = (attempt: number): boolean => {
+    if (attempt + 1 >= CHAT_LOG_MAX_ATTEMPTS) return false;
+    retryTimerRef.current = setTimeout(() => loadChatLogs(attempt + 1), CHAT_LOG_RETRY_MS);
+    return true;
+  };
+
+  const loadChatLogs = (attempt = 0): void => {
+    const url = federation.getCoordinator(shortAlias)?.url ?? '';
+    const slot = garage.getSlot();
+    const robot = slot?.ensureRobot(federation, shortAlias);
+
+    if (!url || !slot || !robot) {
+      if (!scheduleRetry(attempt)) setLogState('failed');
+      return;
+    }
+
+    setLogState('loading');
+    apiClient
+      .get(url, `/api/chat/?order_id=${order.id}&offset=0`, {
+        tokenSHA256: robot.tokenSHA256 ?? '',
+      })
+      .then((results: object | undefined) => {
+        if (results == null) {
+          if (!scheduleRetry(attempt)) setLogState('failed');
+          return;
+        }
+        const r = results as { messages: ServerMessage[]; peer_pubkey?: string };
+        const peerPubKey = (r.peer_pubkey ?? '').split('\\').join('\n');
+        void decryptMessages(r.messages ?? [], peerPubKey).then(({ decrypted }) => {
+          const merged = mergeMessages(decrypted);
+          const peerServerMessages = (r.messages ?? []).filter(
+            (dataFromServer) =>
+              dataFromServer.message.substring(0, 27) === '-----BEGIN PGP MESSAGE-----' &&
+              dataFromServer.nick !== order.ur_nick,
+          );
+          const missingPeer = peerServerMessages.filter(
+            (dataFromServer) => !merged.some((message) => message.index === dataFromServer.index),
+          ).length;
+
+          if (missingPeer > 0 && peerPubKey === '' && scheduleRetry(attempt)) return;
+
+          const usable = merged.filter((message) => message.plainTextMessage !== '').length;
+          setLogState(usable > 0 ? 'loaded' : 'failed');
+        });
+      })
+      .catch(() => {
+        if (!scheduleRetry(attempt)) setLogState('failed');
+      });
+  };
+
+  useEffect(() => {
+    if (dispute.attachLogs && logState === 'idle') loadChatLogs();
+  }, [dispute.attachLogs]);
 
   const submitStatement = function (): void {
-    let statement = dispute.statement;
+    const statement = dispute.statement;
     if (!statement || statement.trim() === '' || statement.length < 100) {
       setDispute({
         ...dispute,
@@ -70,77 +209,63 @@ export const DisputePrompt = ({
       });
     } else if (!dispute.contact || dispute.contact.trim() === '') {
       setDispute({ ...dispute, badContact: t('A contact method is required') });
+    } else if (dispute.attachLogs && logState !== 'loaded') {
+      setDispute({
+        ...dispute,
+        badStatement: t(
+          'The chat logs could not be loaded. Uncheck "Attach chat logs" to submit the statement without them.',
+        ),
+      });
     } else {
-      const { contactMethod, contact } = dispute;
-      statement = `${contactMethod ?? ''}: ${contact ?? ''} \n\n ${statement}`;
-      if (dispute.attachLogs) {
-        const payload = { statement, messages };
-        statement = JSON.stringify(payload, null, 2);
-      }
-
-      const robot = garage.getSlot()?.getRobot();
-      const token = garage.getSlot()?.token;
+      const slot = garage.getSlot();
+      const robot = slot?.ensureRobot(federation, shortAlias);
+      const token = slot?.token;
 
       if (robot?.encPrivKey == null || token == null) return;
 
-      setLoading(true);
-      void signCleartextMessage(statement, robot.encPrivKey, token).then((signedStatement) => {
-        submitAction({ action: 'submit_statement', statement: signedStatement });
+      const built = buildDisputeStatement({
+        statement,
+        contactMethod: dispute.contactMethod,
+        contact: dispute.contact,
+        messages,
+        attachLogs: dispute.attachLogs,
       });
-    }
-  };
 
-  useEffect(() => {
-    const url = federation.getCoordinator(shortAlias)?.url ?? '';
-    if (!url) return;
-    apiClient
-      .get(url, `/api/chat/?order_id=${order.id}&offset=0`, {
-        tokenSHA256: garage.getSlot()?.getRobot()?.tokenSHA256 ?? '',
-      })
-      .then((results: object | undefined) => {
-        if (results != null) {
-          const r = results as { messages: ServerMessage[]; peer_pubkey?: string };
-          void decryptMessages(r.messages, (r.peer_pubkey ?? '').split('\\').join('\n'));
-        }
-      });
-  }, []);
-
-  const decryptMessages = async (serverMessages: ServerMessage[], peerPubKey: string) => {
-    const slot = garage.getSlot();
-    const robot = slot?.getRobot();
-
-    if (slot && robot) {
-      for (const dataFromServer of serverMessages) {
-        if (dataFromServer.message.substring(0, 27) === `-----BEGIN PGP MESSAGE-----`) {
-          const senderPubKey = dataFromServer.nick === slot.nickname ? robot.pubKey : peerPubKey;
-          if (!senderPubKey || !robot.encPrivKey || !slot.token) {
-            console.warn('[DisputePrompt] skipping decrypt: missing keys or token', {
-              hasSenderPubKey: Boolean(senderPubKey),
-              hasEncPrivKey: Boolean(robot.encPrivKey),
-              hasToken: Boolean(slot.token),
-            });
-            continue;
-          }
-          const decryptedData = await decryptMessage(
-            dataFromServer.message.split('\\').join('\n'),
-            senderPubKey,
-            robot.encPrivKey,
-            slot.token,
-          );
-          setMessages((prev: EncryptedChatMessage[]) => {
-            const x: EncryptedChatMessage = {
-              index: dataFromServer.index,
-              encryptedMessage: dataFromServer.message.split('\\').join('\n'),
-              plainTextMessage: decryptedData.decryptedMessage,
-              validSignature: decryptedData.validSignature,
-              userNick: dataFromServer.nick,
-              time: dataFromServer.time,
-            };
-            return [...prev, x].sort((a, b) => a.index - b.index);
-          });
-        }
+      if (built.statement.length > DISPUTE_STATEMENT_MAX_LENGTH) {
+        setDispute({
+          ...dispute,
+          badStatement: t(
+            'The statement is too long. Statements are limited to {{max}} characters.',
+            {
+              max: DISPUTE_STATEMENT_MAX_LENGTH.toLocaleString('en-US'),
+            },
+          ),
+        });
+        return;
       }
-      setLoading(false);
+
+      if (dispute.attachLogs && built.attachedMessages === 0) {
+        setDispute({
+          ...dispute,
+          badStatement: t(
+            'The chat logs are too large to attach. Uncheck "Attach chat logs" to submit without them.',
+          ),
+        });
+        return;
+      }
+
+      setLoading(true);
+      signCleartextMessage(built.statement, robot.encPrivKey, token)
+        .then((signedStatement) => {
+          submitAction({ action: 'submit_statement', statement: signedStatement });
+        })
+        .catch((error) => {
+          setDispute({
+            ...dispute,
+            badStatement: error != null ? String(error) : 'PGP signing error',
+          });
+          setLoading(false);
+        });
     }
   };
 
@@ -245,12 +370,36 @@ export const DisputePrompt = ({
             />
           </Tooltip>
         </Grid>
+        {dispute.attachLogs && logState !== 'loaded' && (
+          <Grid size={12}>
+            <Typography
+              variant='caption'
+              color={logState === 'failed' ? 'error' : 'text.secondary'}
+            >
+              {logState === 'failed'
+                ? t(
+                    'The chat logs could not be loaded. Uncheck "Attach chat logs" to submit the statement without them.',
+                  )
+                : t('Loading chat logs...')}
+            </Typography>
+          </Grid>
+        )}
+        {dispute.attachLogs && logState === 'loaded' && messages.length > 0 && (
+          <Grid size={12}>
+            <Typography variant='caption'>
+              {t('{{count}} chat messages will be attached', {
+                count: messages.filter((message) => message.plainTextMessage !== '').length,
+              })}
+            </Typography>
+          </Grid>
+        )}
         <Grid container sx={{ width: '100%', justifyContent: 'center' }}>
           <LoadingButton
             onClick={submitStatement}
             variant='contained'
             color='primary'
             loading={loading}
+            disabled={dispute.attachLogs && (logState === 'failed' || logState === 'loading')}
           >
             {t('Submit')}
           </LoadingButton>

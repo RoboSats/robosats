@@ -438,6 +438,87 @@ class TestUtils(TestCase):
         self.assertFalse(valid)
         self.assertIsNone(message)
 
+    def test_verify_signed_message_undoes_dash_escaping(self):
+        """
+        Fixture generated with the frontend's own openpgp.js build: a dispute
+        statement JSON with attached chat logs whose cleartext contains lines
+        starting with '-'. The expected-cleartext fixture holds the pre-signing
+        text for byte-exact comparison after unescaping.
+        """
+        with open("tests/robots/1/chat_logs_pub_key", "r") as file:
+            pub_key = file.read()
+        with open("tests/robots/1/signed_message_chat_logs", "r") as file:
+            signed_message = file.read()
+        with open("tests/robots/1/signed_message_chat_logs_cleartext", "r") as file:
+            expected_cleartext = file.read()
+
+        valid, extracted = verify_signed_message(pub_key, signed_message)
+
+        self.assertTrue(valid)
+        self.assertEqual(extracted, expected_cleartext.strip())
+        self.assertEqual(extracted.splitlines()[0], "- attached chat log item")
+        self.assertIn("-- end of log", extracted)
+        json_lines = "\n".join(extracted.splitlines()[1:-1])
+        parsed = json.loads(json_lines)
+        self.assertTrue(
+            parsed["messages"][0]["encryptedMessage"].startswith(
+                "-----BEGIN PGP MESSAGE-----"
+            )
+        )
+
+    def test_verify_signed_message_unicode_chat_logs(self):
+        """
+        Fixture generated with the frontend's own openpgp.js build and stored
+        LF-normalized like every other fixture (the mixed-line-ending
+        pre-commit hook rewrites CRLF files). The test synthesizes the CRLF
+        armor body openpgp.js emits on the wire (CRLF line joins, LF before
+        the signature block) at runtime, so the CRLF normalization inside
+        verify_signed_message is exercised on every run without committing a
+        line-ending-sensitive file. Also guards the UTF-8 byte handoff to
+        gpg — python-gnupg 0.5.7 re-encodes str inputs with its latin-1
+        default, which made every non-ASCII statement fail verification with
+        error 1048.
+        """
+        with open("tests/robots/1/pub_key", "r", encoding="utf-8") as file:
+            pub_key = file.read()
+        with open(
+            "tests/robots/1/signed_message_unicode_chat_logs", "r", encoding="utf-8"
+        ) as file:
+            signed_message = file.read()
+        with open(
+            "tests/robots/1/signed_message_unicode_chat_logs_cleartext",
+            "r",
+            encoding="utf-8",
+        ) as file:
+            expected_cleartext = file.read()
+
+        header = "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n"
+        footer = "-----BEGIN PGP SIGNATURE-----"
+        head, rest = signed_message.split(header, 1)
+        body, tail = rest.split(footer, 1)
+        crlf_signed = (
+            head
+            + header
+            + "\r\n".join(body.rstrip("\n").split("\n"))
+            + "\n"
+            + footer
+            + tail
+        )
+        self.assertIn("\r\n", crlf_signed)
+
+        valid, extracted = verify_signed_message(pub_key, crlf_signed)
+
+        self.assertTrue(valid)
+        self.assertEqual(extracted, expected_cleartext.strip())
+        self.assertIn("acentuação", extracted)
+        self.assertIn("🤖", extracted)
+        parsed = json.loads(extracted)
+        self.assertTrue(
+            parsed["messages"][0]["encryptedMessage"].startswith(
+                "-----BEGIN PGP MESSAGE-----"
+            )
+        )
+
     def test_base91_to_hex(self):
         base91_str = "base91_string"
         with patch("api.utils.decode") as mock_decode:
