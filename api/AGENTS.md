@@ -81,6 +81,17 @@ Wire format (byte-exact; mirrored in `frontend/src/utils/actionSignature.ts`):
 - `submit_statement` carries two signatures: the action signature above **and** the
   `statement` field is itself a cleartext-signed payload (invoice pattern) — the view
   extracts the text with `verify_signed_message` before `Logics.dispute_statement`.
+  `verify_signed_message` undoes the RFC4880 dash-escaping (`"- "` prefix) openpgp.js/gpg
+  apply to cleartext lines starting with `-` — attached dispute chat logs (JSON with
+  embedded `PGP MESSAGE` armor) are full of such lines, and the coordinator must receive
+  the payload byte-faithful to what the client signed. Two more byte-level details are
+  load-bearing in `verify_signed_message`: the signed message is handed to gpg as
+  **UTF-8 bytes** (python-gnupg 0.5.7 re-encodes `str` inputs with its latin-1 default,
+  so any non-ASCII statement — accents, emoji, guaranteed in attached chat logs — hashed
+  different bytes than openpgp.js signed and failed with error 1048), and the extracted
+  cleartext has its RFC4880 CRLF line endings normalized back to LF before
+  dash-unescape (openpgp.js emits the armor body with CRLF; without normalization the
+  stored statement kept stray `\r` and no longer matched the client-built JSON).
 - `update_invoice`/`update_address` keep their pre-existing per-payload signature checks,
   now alongside the uniform action signature.
 - `validate_action_signature(user, expected_content, signature)` and

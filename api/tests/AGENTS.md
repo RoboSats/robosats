@@ -19,10 +19,23 @@ external call (config lookups, HTTP session, file I/O) is mocked via `unittest.m
 | `test_slashed_rewards.py` | `add_slashed_rewards` idempotency (exploit regression), reward-source gate, reward math, concurrent-cancel Postgres stress test |
 | `test_payout_safety.py` | `payout_problem()` gates, `follow_send_payment` hold behaviour, `withdraw_rewards` rate limits (cooldown + global daily max) |
 | `test_open_dispute.py` | `Logics.open_dispute()` — full custody path on expired CHA order (escrow + both bonds settled, status DIS, notification fired, no auto-resolution); guards that `automatic_dispute_resolution` no longer exists; invalid-status (error 1013) and too-early (error 1054) rejection paths |
+| `test_dispute_statement.py` | `Logics.dispute_statement()` — wrong-status (error 1014), char limits (errors 2001/2000, both boundaries accepted), maker/taker statement storage, both-statements → WFR transition, and a JSON attach-logs payload (plaintext + embedded PGP ciphertext) accepted as statement |
 
 - `test_utils.py` detail: `get_exchange_rates` (rate aggregation, asserts median across
   mocked API responses), `weighted_median`, `validate_pgp_keys`/`verify_signed_message`
-  (against real fixture keys under `tests/robots/1/`), `is_valid_token`,
+  (against real fixture keys under `tests/robots/1/`; the dash-unescape test uses the
+  `chat_logs_pub_key` + `signed_message_chat_logs` + `signed_message_chat_logs_cleartext`
+  fixtures — a clearsigned dispute statement with attached chat logs whose cleartext has
+  lines starting with `-`, generated once with the frontend's own openpgp.js build and
+  self-verified before committing; the unicode test uses `pub_key` +
+  `signed_message_unicode_chat_logs` + `signed_message_unicode_chat_logs_cleartext` — an
+  accented/emoji attach-logs statement, LF-normalized like every fixture (the
+  mixed-line-ending pre-commit hook rewrites CRLF files); the test synthesizes the CRLF
+  armor body openpgp.js emits on the wire at runtime, so the CRLF normalization path is
+  exercised on every run without committing a line-ending-sensitive file; same
+  provenance; do not
+  regenerate any of them with `gpg --clearsign` at test
+  time — runtime gpg signing was flaky in CI), `is_valid_token`,
   `objects_to_hyperlinks`. `base91_to_hex`/`hex_to_base91` are tested with `decode`/`encode`
   themselves mocked out — the actual base91 codec is **not** exercised here, only the wrapper
   plumbing. `get_lnd_version`/`get_cln_version` are the one exception: gated by env
