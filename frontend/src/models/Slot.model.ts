@@ -1,7 +1,7 @@
 import { sha256 } from 'js-sha256';
 import { sha256 as sha256Hash, sha512 } from '@noble/hashes/sha2.js';
 import Robot from './Robot.model';
-import Order from './Order.model';
+import Order, { type SubmitActionProps } from './Order.model';
 import type Federation from './Federation.model';
 import { roboidentitiesClient } from '../services/Roboidentities/Web';
 import hexToBase91 from '../utils/hexToBase91';
@@ -168,6 +168,18 @@ class Slot {
     }
   };
 
+  submitOrderAction = async (
+    federation: Federation,
+    order: Order,
+    action: SubmitActionProps,
+  ): Promise<Order> => {
+    const previousStatus = order.status;
+    await order.submitAction(federation, this, action);
+    this.updateSlotFromOrder(order);
+    if (this.activeOrder === order && order.status !== previousStatus) this.onSlotUpdate();
+    return order;
+  };
+
   takeOrder = async (federation: Federation, order: Order, takeAmount: string): Promise<Order> => {
     await order.take(federation, this, takeAmount);
     this.updateSlotFromOrder(order);
@@ -269,25 +281,36 @@ class Slot {
     this.onSlotUpdate();
   };
 
+  ensureRobot: (federation: Federation, shortAlias: string) => Robot | null = (
+    federation,
+    shortAlias,
+  ) => {
+    const existing = this.robots[shortAlias];
+    if (existing) return existing;
+
+    const defaultRobot = this.getRobot();
+    if (!defaultRobot?.token) return null;
+
+    this.robots[shortAlias] = new Robot({
+      shortAlias,
+      hasEnoughEntropy: defaultRobot.hasEnoughEntropy,
+      bitsEntropy: defaultRobot.bitsEntropy,
+      shannonEntropy: defaultRobot.shannonEntropy,
+      token: defaultRobot.token,
+      pubKey: defaultRobot.pubKey,
+      encPrivKey: defaultRobot.encPrivKey,
+      nostrPubKey: defaultRobot.nostrPubKey,
+    });
+    void this.robots[shortAlias].fetch(federation);
+    this.updateSlotFromRobot(this.robots[shortAlias]);
+    return this.robots[shortAlias];
+  };
+
   syncCoordinator: (federation: Federation, shortAlias: string) => void = (
     federation,
     shortAlias,
   ) => {
-    const defaultRobot = this.getRobot();
-    if (defaultRobot?.token) {
-      this.robots[shortAlias] = new Robot({
-        shortAlias,
-        hasEnoughEntropy: defaultRobot.hasEnoughEntropy,
-        bitsEntropy: defaultRobot.bitsEntropy,
-        shannonEntropy: defaultRobot.shannonEntropy,
-        token: defaultRobot.token,
-        pubKey: defaultRobot.pubKey,
-        encPrivKey: defaultRobot.encPrivKey,
-        nostrPubKey: defaultRobot.nostrPubKey,
-      });
-      void this.robots[shortAlias].fetch(federation);
-      this.updateSlotFromRobot(this.robots[shortAlias]);
-    }
+    this.ensureRobot(federation, shortAlias);
   };
 
   isReusable = (): boolean => {
