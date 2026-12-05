@@ -17,6 +17,7 @@ One subdirectory: `crypto/`.
 | `bondCalculator.ts`    | `BondCalculatorProps`, `calculateBondAmount`                                                                                                                                                                                                                             | Bond sats ↔ percent, delegates from `useBondEstimate`                                                                                                        |
 | `checkVer.ts`          | `checkVer`, `getHigherVer`, `getClientVersion`                                                                                                                                                                                                                           | Compares client version vs coordinator-reported `version`; **live** `getHigherVer` — do not edit the dead duplicate that was in `aggregateInfo.ts` (deleted) |
 | `computeSats.ts`       | `computeSats`                                                                                                                                                                                                                                                            | Fiat ↔ sats conversion using current price + premium                                                                                                         |
+| `disputeStatement.ts`  | `DISPUTE_STATEMENT_MAX_LENGTH`, `buildDisputeStatement`, `DisputeChatMessage`, `BuiltDisputeStatement`                                                                                                                                                                   | Dispute statement payload builder (contact prefix + optional attached chat logs); see §disputeStatement below                                                |
 | `crypto/xchacha20.ts`  | `encryptFile`, `decryptFile`, `generateKey`, `toBase64`, `fromBase64`                                                                                                                                                                                                    | XChaCha20-Poly1305 symmetric file encryption for chat images (`@noble/ciphers`)                                                                              |
 | `federationLottery.ts` | `federationLottery`                                                                                                                                                                                                                                                      | Randomises coordinator order weighted by DevFund donation % (capped at 50)                                                                                   |
 | `filterOrders.ts`      | `filterOrders`                                                                                                                                                                                                                                                           | Applies book filter state to an order list                                                                                                                   |
@@ -152,6 +153,32 @@ the body's `signature` field, verified by the coordinator against the robot's pu
 The dispute statement is signed separately by `Dispute.tsx` (invoice pattern): the
 `statement` field carries the cleartext-signed statement payload itself, and the server
 extracts the text before `Logics.dispute_statement`.
+
+### `disputeStatement.ts` — dispute statement payload builder
+
+`buildDisputeStatement({ statement, contactMethod, contact, messages, attachLogs })`
+assembles the exact text `Dispute.tsx` clearsigns into the `submit_statement` field:
+
+- The contact method is always prefixed:
+  `` `${contactMethod}: ${contact} \n\n ${statement}` `` (byte-exact — the coordinator
+  displays it as the follow-up contact).
+- With `attachLogs: false` the statement is sent as-is.
+- With `attachLogs: true` the statement becomes a `JSON.stringify({ statement, messages }, null, 2)`
+  document. Each message entry carries **both** the decrypted plaintext and the original
+  PGP ciphertext — the coordinator verifies the plaintext signatures against each robot's
+  stored `public_key` (see `chat/AGENTS.md §Dispute evidence`).
+- **Size budget**: the backend (`Logics.dispute_statement`) rejects statements over 50,000
+  chars (error 2000), so the builder trims **the oldest messages first** until the final
+  JSON fits `DISPUTE_STATEMENT_MAX_LENGTH`. The trim always drops whole messages — the
+  plaintext + ciphertext pair of a message is never split. Messages whose decryption
+  failed (`plainTextMessage: ''` stubs pushed by `Dispute.tsx`) are omitted and counted in
+  `failedMessages` — without plaintext the coordinator could not verify them.
+- Returns `{ statement, attachedMessages, droppedMessages, failedMessages }`; the component
+  surfaces the counts, never asks the user to edit the log by hand. Two outcome signals
+  matter: `statement` still over the limit means the statement text itself is over budget
+  (the component asks the user to shorten the statement); `attachedMessages === 0` with a
+  fitting statement means no single message fit — the component treats it as an attach
+  failure (uncheck the box to submit without them).
 
 ### `token.ts`
 

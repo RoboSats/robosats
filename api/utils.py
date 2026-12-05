@@ -37,6 +37,18 @@ def get_session():
     return session
 
 
+def parse_int_param(raw, error_code, error_params=None):
+    """
+    Parses a raw query-string value as an integer.
+    Returns (value, None) on success, or (None, new_error payload) when the
+    value is missing or not a valid integer literal.
+    """
+    try:
+        return int(raw), None
+    except (TypeError, ValueError):
+        return None, new_error(error_code, error_params)
+
+
 _FEDERATION_BUNDLED_PATH = os.path.join(os.path.dirname(__file__), "federation.json")
 
 
@@ -553,7 +565,7 @@ def validate_pgp_keys(pub_key, enc_priv_key):
     gpg = gnupg.GPG(gnupghome=config("GNUPG_DIR", default=None))
 
     # Try to import the public key
-    import_pub_result = gpg.import_keys(pub_key)
+    import_pub_result = gpg.import_keys(pub_key.encode("utf-8"))
     if not import_pub_result.imported == 1:
         # If a robot is deleted and it is rebuilt with the same pubKey, the key will not be imported again
         # so we assert that the import error is "Not actually changed"
@@ -598,7 +610,7 @@ def validate_pgp_keys(pub_key, enc_priv_key):
         pub_key = gpg.export_keys(import_pub_result.fingerprints[0])
 
     # Try to import the encrypted private key (without passphrase)
-    import_priv_result = gpg.import_keys(enc_priv_key)
+    import_priv_result = gpg.import_keys(enc_priv_key.encode("utf-8"))
     if not import_priv_result.sec_imported == 1:
         if (
             import_priv_result.results
@@ -636,12 +648,17 @@ def verify_signed_message(pub_key, signed_message):
     import_result = gpg.import_keys(pub_key)
 
     # verify the signed message
-    verified = gpg.verify(signed_message)
+    verified = gpg.verify(signed_message.encode("utf-8"))
 
     if verified.valid and verified.fingerprint == import_result.fingerprints[0]:
         header = "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\n"
         footer = "-----BEGIN PGP SIGNATURE-----"
-        cleartext_message = signed_message.split(header)[1].split(footer)[0].strip()
+        cleartext_message = signed_message.split(header)[1].split(footer)[0]
+        cleartext_message = cleartext_message.replace("\r\n", "\n")
+        cleartext_message = "\n".join(
+            line[2:] if line.startswith("- ") else line
+            for line in cleartext_message.split("\n")
+        ).strip()
 
         return True, cleartext_message
     else:

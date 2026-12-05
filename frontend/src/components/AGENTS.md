@@ -67,6 +67,26 @@ button that opens `CoordinatorDialog` via `setOpen({ ...open, coordinator: short
 Helpers live in `utils/routingFailure.ts`; the stale-form fix is in `Order.update()` (see
 `models/AGENTS.md`).
 
+**Dispute statement (`TradeBox/Prompts/Dispute.tsx`):** the statement is clearsign-signed
+with the robot of the order's coordinator (`slot.ensureRobot(federation, shortAlias)`) —
+signing with any other coordinator's robot key fails verification with error 1048.
+Own-message detection during chat-log decryption uses `order.ur_nick` (the same nick the
+chat implementations use), not `slot.nickname`. The chat export is fetched once from
+`/api/chat/` when "Attach chat logs" is checked — messages are always sent to both the
+coordinator REST chat and Nostr, so REST holds the full history; `settings.connection`
+only selects the download view. With the checkbox on, Submit is enabled only when logs
+are actually loaded: on load failure the button stays blocked, with a message telling the
+user to uncheck the box to submit without the attachment. After a submit resolves
+(success or `bad_statement`), the button's spinner must release — success is signalled by
+`order.statement_submitted` (per-request-user field), failure by a non-empty
+`dispute.badStatement`. The payload is built by
+`utils/disputeStatement.ts`, which trims the oldest messages first to the coordinator's
+50,000-char budget — the user is shown counts, never asked to edit the log by hand. Two
+size failures are distinguished at submit: a statement whose own text exceeds the budget
+asks the user to shorten the statement (the only legitimate edit request — the log is
+never hand-edited); when logs are attached but zero messages fit, submit is blocked with
+the same uncheck-the-box message as a failed load.
+
 ## MakerForm
 
 Order creation form. Key product rules enforced client-side (mirrors coordinator validation):
