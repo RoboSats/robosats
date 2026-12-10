@@ -266,12 +266,22 @@ class Robot {
     settings: NostrForwardSettings,
   ): Promise<boolean> => {
     const coordinator = federation.getCoordinator(this.shortAlias);
-    if (!coordinator) return false;
+    if (!coordinator || !coordinator.url) return false;
 
     try {
-      const raw = await apiClient.put(coordinator.url, '/api/robot/', settings, {
-        tokenSHA256: this.tokenSHA256,
-      });
+      const signature = await signAction(
+        timedActionContent('robot', this.shortAlias),
+        this.encPrivKey,
+        this.token,
+      );
+      const raw = await apiClient.put(
+        coordinator.url,
+        '/api/robot/',
+        { ...settings, signature },
+        {
+          tokenSHA256: this.tokenSHA256,
+        },
+      );
       const data = raw as Partial<NostrForwardSettings> | undefined;
       if (
         !data ||

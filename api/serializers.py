@@ -797,7 +797,6 @@ class UpdateRobotSerializer(serializers.ModelSerializer):
         with transaction.atomic():
             self.instance = Robot.objects.select_for_update().get(pk=instance.pk)
             validated_data = self.validate(validated_data)
-            # Only write submitted settings, never stale reward balances.
             Robot.objects.filter(pk=instance.pk).update(**validated_data)
             instance.refresh_from_db()
         return instance
@@ -831,11 +830,10 @@ class UpdateRobotSerializer(serializers.ModelSerializer):
 
     def validate_nostr_forward_pubkey(self, value):
         if value:
-            if value.isupper():
-                value = value.lower()
             try:
                 pubkey = PublicKey.parse(value)
                 Secp256k1PublicKey(bytes.fromhex("02" + pubkey.to_hex()), raw=True)
+                value = pubkey.to_hex()
             except Exception:
                 raise serializers.ValidationError(
                     "Nostr forward pubkey must be a valid hex or npub public key"

@@ -174,10 +174,12 @@ and `api/models/AGENTS.md`'s **Trade economics**).
 
 `cache_market`'s registered name differs from its fn name (`cache_market`) — search by
 registered name. `users_cleansing` deletes robots +12h old, never traded, no rewards/TG/
-webhook (see Product intent — ephemeral robots). On-demand (no beat entry):
+webhook/nostr_forward (see Product intent — ephemeral robots). On-demand (no beat entry):
 `follow_send_payment` (dispatched by `follow_invoices.py`), `send_devfund_donation`,
 `send_community_donation`, `nostr_send_order_event`/`nostr_send_notification_event`
-(both registered `name=""`), `send_notification` (message-name router only).
+(both registered `name=""`), `nostr_send_forward_notification_event` (registered
+`name="nostr_send_forward_notification_event"`), `send_notification`
+(message-name router only).
 
 `send_devfund_donation` computes the community split first: if both `DEVFUND_COMMUNITY`
 (fraction 0–1, default `0`) and `DEVFUND_COMMUNITY_ADDRESS` (Lightning Address
@@ -191,15 +193,17 @@ order and the task returns `False` silently — it never affects the devfund pay
 
 ## Notifications (`notifications.py`)
 `send_notification` (`tasks.py`) is a pure message-name → `Notifications` method router.
-Fan-out (in-app record, Telegram, Nostr DM, `.onion` webhook) happens in
+Fan-out (in-app record, Telegram, Nostr DM, Nostr forward DM, `.onion` webhook) happens in
 `Notifications.send_message`, called per event — except `welcome` (Telegram only; see
 Traps for a dispatch bug). Message types: `welcome`, `order_published`,
 `order_taken_confirmed`, `fiat_exchange_starts`, `new_chat_message`, `trade_successful`,
 `dispute_opened`, `collaborative_cancelled`, `lightning_failed`, `order_expired_untaken`,
 `public_order_cancelled`, `coordinator_cancelled`, `dispute_closed`. `new_chat_message`
 throttles on `CHAT_NOTIFICATION_TIMEGAP` min (env, default 5) since the prior chatroom
-message — except the first message, which always notifies. Webhooks restricted to
-`.onion` via `Robot.is_valid_onion_url` (`@staticmethod`, not a model constraint).
+message — except the first message, which always notifies. Webhooks restricted to `.onion` via `Robot.is_valid_onion_url` (`@staticmethod`, not a
+model constraint). Nostr forward DMs require both a valid hex or npub pubkey and a `ws`/
+`wss` `.onion` relay URL validated by `Robot.is_valid_onion_relay_url`; the serializer
+normalises the pubkey to canonical 32-byte hex before storage.
 Telegram descriptions embed `Notifications.order_url(order)` —
 `http://{HOST_NAME}/order/{shortAlias}/{order.id}` where `shortAlias` comes from
 `get_federation_short_alias()` (`api/utils.py`): `COORDINATOR_ALIAS` (normalized:

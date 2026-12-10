@@ -6,6 +6,10 @@ jest.mock('../services/api', () => ({
   apiClient: { put: jest.fn() },
 }));
 
+jest.mock('../pgp', () => ({
+  signCleartextMessage: jest.fn().mockResolvedValue('MOCK_SIGNATURE'),
+}));
+
 const mockPut = apiClient.put as jest.MockedFunction<typeof apiClient.put>;
 const federation = {
   getCoordinator: jest.fn(() => ({ url: 'http://coordinator.onion' })),
@@ -24,6 +28,9 @@ describe('Robot.fetchWebhook', () => {
     });
     const robot = new Robot({
       tokenSHA256: 'token-sha256',
+      encPrivKey: 'enc-priv-key',
+      token: 'token',
+      shortAlias: 'test',
       webhookUrl: 'http://existing.onion/webhook',
       webhookEnabled: false,
       webhookApiKey: 'existing-key',
@@ -43,6 +50,9 @@ describe('Robot.fetchWebhook', () => {
   it('rejects an array-shaped validation response without changing local state', async () => {
     mockPut.mockResolvedValue({ webhook_url: ['Invalid URL'] });
     const robot = new Robot({
+      encPrivKey: 'enc-priv-key',
+      token: 'token',
+      shortAlias: 'test',
       webhookUrl: 'http://existing.onion/webhook',
       webhookEnabled: true,
       webhookApiKey: 'existing-key',
@@ -67,6 +77,9 @@ describe('Robot.fetchWebhook', () => {
         getCoordinator: () => coordinator,
       } as unknown as Federation;
       const robot = new Robot({
+        encPrivKey: 'enc-priv-key',
+        token: 'token',
+        shortAlias: 'test',
         webhookUrl: 'http://existing.onion/webhook',
         webhookEnabled: true,
         webhookApiKey: 'existing-key',
@@ -101,6 +114,9 @@ describe('Robot.saveNostrForward', () => {
     });
     const robot = new Robot({
       tokenSHA256: 'token-sha256',
+      encPrivKey: 'enc-priv-key',
+      token: 'token',
+      shortAlias: 'test',
       nostrForwardPubkey: 'npub1existing',
       nostrForwardRelay: 'ws://existing.onion',
       nostrForwardEnabled: true,
@@ -112,9 +128,12 @@ describe('Robot.saveNostrForward', () => {
     };
 
     await expect(robot.saveNostrForward(federation, settings)).resolves.toBe(true);
-    expect(mockPut).toHaveBeenCalledWith('http://coordinator.onion', '/api/robot/', settings, {
-      tokenSHA256: 'token-sha256',
-    });
+    expect(mockPut).toHaveBeenCalledWith(
+      'http://coordinator.onion',
+      '/api/robot/',
+      { ...settings, signature: 'MOCK_SIGNATURE' },
+      { tokenSHA256: 'token-sha256' },
+    );
     expect(robot.nostrForwardPubkey).toBe('');
     expect(robot.nostrForwardRelay).toBe('');
     expect(robot.nostrForwardEnabled).toBe(false);
@@ -123,6 +142,9 @@ describe('Robot.saveNostrForward', () => {
   it('rejects a validation response without changing local state', async () => {
     mockPut.mockResolvedValue({ nostr_forward_relay: ['Invalid relay'] });
     const robot = new Robot({
+      encPrivKey: 'enc-priv-key',
+      token: 'token',
+      shortAlias: 'test',
       nostrForwardPubkey: 'npub1existing',
       nostrForwardRelay: 'ws://existing.onion',
       nostrForwardEnabled: true,
@@ -139,4 +161,38 @@ describe('Robot.saveNostrForward', () => {
     expect(robot.nostrForwardRelay).toBe('ws://existing.onion');
     expect(robot.nostrForwardEnabled).toBe(true);
   });
+
+  it.each([undefined, { url: '' }])(
+    'skips an unavailable coordinator without changing local state (%#)',
+    async (coordinator) => {
+      const unavailableFederation = {
+        getCoordinator: () => coordinator,
+      } as unknown as Federation;
+      const robot = new Robot({
+        encPrivKey: 'enc-priv-key',
+        token: 'token',
+        shortAlias: 'test',
+        nostrForwardPubkey: 'npub1existing',
+        nostrForwardRelay: 'ws://existing.onion',
+        nostrForwardEnabled: true,
+      });
+      mockPut.mockResolvedValue({
+        nostr_forward_pubkey: null,
+        nostr_forward_relay: null,
+        nostr_forward_enabled: false,
+      });
+
+      await expect(
+        robot.saveNostrForward(unavailableFederation, {
+          nostr_forward_pubkey: null,
+          nostr_forward_relay: null,
+          nostr_forward_enabled: false,
+        }),
+      ).resolves.toBe(false);
+      expect(mockPut).not.toHaveBeenCalled();
+      expect(robot.nostrForwardPubkey).toBe('npub1existing');
+      expect(robot.nostrForwardRelay).toBe('ws://existing.onion');
+      expect(robot.nostrForwardEnabled).toBe(true);
+    },
+  );
 });

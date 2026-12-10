@@ -16,6 +16,7 @@ from tests.test_api import BaseAPITestCase
 from tests.utils.pgp import sign_action
 
 TEST_NPUB = "npub16sfzpqkjrunmweeu4tj9z83pv4cwweqcnc5kyxctzdgpelng73zqms3kqr"
+TEST_NPUB_HEX = "d4122082d21f27b7673caae4511e216570e764189e29621b0b13501cfe68f444"
 
 
 def read_file(file_path):
@@ -227,6 +228,10 @@ class RobotWebhookAPITest(BaseAPITestCase):
             "nostr_forward_pubkey": pubkey,
             "nostr_forward_relay": "ws://testrelay.onion",
             "nostr_forward_enabled": True,
+            "signature": sign_action(
+                f"robot:{get_federation_short_alias()}:{int(time.time())}",
+                self.robot_index,
+            ),
         }
 
         response = self.client.put(
@@ -238,7 +243,7 @@ class RobotWebhookAPITest(BaseAPITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertResponse(response)
-        self.assertEqual(response.json()["nostr_forward_pubkey"], TEST_NPUB)
+        self.assertEqual(response.json()["nostr_forward_pubkey"], TEST_NPUB_HEX)
 
     def test_robot_put_clears_disabled_nostr_forward_config(self):
         path = reverse("robot")
@@ -249,6 +254,10 @@ class RobotWebhookAPITest(BaseAPITestCase):
                 "nostr_forward_pubkey": pubkey,
                 "nostr_forward_relay": "ws://testrelay.onion",
                 "nostr_forward_enabled": True,
+                "signature": sign_action(
+                    f"robot:{get_federation_short_alias()}:{int(time.time())}",
+                    self.robot_index,
+                ),
             },
             content_type="application/json",
             **self.get_robot_auth(),
@@ -261,6 +270,10 @@ class RobotWebhookAPITest(BaseAPITestCase):
                 "nostr_forward_pubkey": None,
                 "nostr_forward_relay": None,
                 "nostr_forward_enabled": False,
+                "signature": sign_action(
+                    f"robot:{get_federation_short_alias()}:{int(time.time())}",
+                    self.robot_index,
+                ),
             },
             content_type="application/json",
             **self.get_robot_auth(),

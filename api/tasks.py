@@ -469,8 +469,11 @@ def nostr_send_forward_notification_event(robot_id=None, order_id=None, text=Non
         from api.models import Order, Robot
         from api.nostr import Nostr
 
-        robot = Robot.objects.get(id=robot_id)
-        order = Order.objects.get(id=order_id)
+        robot = Robot.objects.filter(id=robot_id).first()
+        order = Order.objects.filter(id=order_id).first()
+
+        if not robot or not order:
+            return
 
         nostr = Nostr()
         async_to_sync(nostr.send_forward_notification_event)(robot, order, text)

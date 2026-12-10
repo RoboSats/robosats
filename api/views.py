@@ -883,7 +883,7 @@ class RobotView(APIView):
         if url_changed or just_enabled:
             from api.notifications import Notifications
 
-            Notifications().send_webhook_test(robot)
+            Notifications().send_webhook_test(serializer.instance)
 
         return Response(serializer.data, status=status.HTTP_200_OK)
 

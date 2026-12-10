@@ -16,6 +16,7 @@ from api.tasks import users_cleansing
 
 TEST_NSEC = "nsec1w72q58pyng0fa8czqeyr4qvw5v58vegxeremqclshlncqns83cpsd2nmk9"
 TEST_NPUB = "npub16sfzpqkjrunmweeu4tj9z83pv4cwweqcnc5kyxctzdgpelng73zqms3kqr"
+TEST_NPUB_HEX = "d4122082d21f27b7673caae4511e216570e764189e29621b0b13501cfe68f444"
 TEST_RELAY = "ws://relayexample.onion"
 
 
@@ -98,7 +99,7 @@ class TestRobotSettingsSave(TestCase):
         serializer.save()
 
         self.assertEqual(serializer.data["webhook_api_key"], "new-key")
-        self.assertEqual(serializer.data["nostr_forward_pubkey"], TEST_NPUB)
+        self.assertEqual(serializer.data["nostr_forward_pubkey"], TEST_NPUB_HEX)
 
     def test_partial_forwarding_saves_revalidate_current_settings(self):
         for first, second in (

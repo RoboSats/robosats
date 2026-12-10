@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("api", "0057_robot_webhook_enabled_alter_order_escrow_duration"),
+        ("api", "0060_lnpayment_rewarded_at"),
     ]
 
     operations = [

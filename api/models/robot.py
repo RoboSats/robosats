@@ -135,6 +135,8 @@ class Robot(models.Model):
             hostname = parsed.hostname or ""
             return (
                 relay.is_onion()
+                and parsed.scheme in {"ws", "wss"}
+                and hostname.endswith(".onion")
                 and ".." not in hostname
                 and len(hostname) > len(".onion")
             )
