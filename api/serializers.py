@@ -831,7 +831,7 @@ class UpdateRobotSerializer(serializers.ModelSerializer):
     def validate_nostr_forward_pubkey(self, value):
         if value:
             try:
-                pubkey = PublicKey.parse(value)
+                pubkey = PublicKey.parse(value.lower())
                 Secp256k1PublicKey(bytes.fromhex("02" + pubkey.to_hex()), raw=True)
                 value = pubkey.to_hex()
             except Exception:
