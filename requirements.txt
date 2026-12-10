@@ -8,9 +8,9 @@ djangorestframework==3.18.3
 channels==4.3.2
 channels-redis==4.3.0
 celery==5.7.0
-grpcio==1.85.4
+grpcio==1.86.0
 googleapis-common-protos==1.76.0
-grpcio-tools==1.85.4
+grpcio-tools==1.86.0
 numpy==2.5.2
 Pillow==13.0.0
 python-decouple==3.8
