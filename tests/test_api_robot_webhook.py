@@ -70,11 +70,9 @@ class RobotWebhookAPITest(BaseAPITestCase):
         self.assertIn("nostr_forward_relay", data)
         self.assertIn("nostr_forward_enabled", data)
 
-    @patch("api.notifications.Notifications.send_webhook_test")
-    def test_robot_put_update_webhook_settings(self, mock_send_test):
-        """Test that PUT /api/robot/ updates webhook settings."""
-        mock_send_test.return_value = True
-
+    @patch("api.tasks.send_webhook_test.delay")
+    def test_robot_put_update_webhook_settings(self, mock_delay):
+        """Test that PUT /api/robot/ updates webhook settings and queues the test."""
         path = reverse("robot")
         headers = self.get_robot_auth()
 
@@ -97,6 +95,9 @@ class RobotWebhookAPITest(BaseAPITestCase):
 
         self.assertEqual(data["webhook_url"], "http://test123abc.onion/webhook")
         self.assertEqual(data["webhook_api_key"], "my-secret-key")
+
+        mock_delay.assert_called_once()
+        self.assertIsInstance(mock_delay.call_args.kwargs["robot_id"], int)
 
     def test_robot_put_partial_update(self):
         """Test that PUT /api/robot/ allows partial updates (api_key only)."""
@@ -133,11 +134,9 @@ class RobotWebhookAPITest(BaseAPITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("webhook_url", response.json())
 
-    @patch("api.notifications.Notifications.send_webhook_test")
-    def test_robot_put_accepts_valid_onion_url(self, mock_send_test):
+    @patch("api.tasks.send_webhook_test.delay")
+    def test_robot_put_accepts_valid_onion_url(self, mock_delay):
         """Test that PUT /api/robot/ accepts valid .onion URLs."""
-        mock_send_test.return_value = True
-
         path = reverse("robot")
         headers = self.get_robot_auth()
 
@@ -156,6 +155,8 @@ class RobotWebhookAPITest(BaseAPITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertResponse(response)
+        mock_delay.assert_called_once()
+        self.assertIsInstance(mock_delay.call_args.kwargs["robot_id"], int)
 
     def test_robot_put_rejects_foreign_coordinator_signature(self):
         """A signature made for another coordinator is rejected with 1061."""

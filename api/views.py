@@ -881,9 +881,9 @@ class RobotView(APIView):
         just_enabled = new_webhook_enabled and not old_webhook_enabled
 
         if url_changed or just_enabled:
-            from api.notifications import Notifications
+            from api.tasks import send_webhook_test
 
-            Notifications().send_webhook_test(serializer.instance)
+            send_webhook_test.delay(robot_id=robot.id)
 
         return Response(serializer.data, status=status.HTTP_200_OK)
 

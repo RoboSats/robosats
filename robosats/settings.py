@@ -275,6 +275,20 @@ CACHES = {
     }
 }
 
+CELERY_TASK_DEFAULT_QUEUE = "celery"
+CELERY_TASK_CREATE_MISSING_QUEUES = True
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_TASK_ROUTES = {
+    "follow_send_payment": {"queue": "payments"},
+    "send_devfund_donation": {"queue": "payments"},
+    "send_community_donation": {"queue": "payments"},
+    "send_notification": {"queue": "notify"},
+    "nostr_send_order_event": {"queue": "notify"},
+    "nostr_send_notification_event": {"queue": "notify"},
+    "nostr_send_forward_notification_event": {"queue": "notify"},
+    "send_webhook_test": {"queue": "notify"},
+}
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.0/ref/settings/#default-auto-field
 
@@ -310,4 +324,6 @@ INVOICE_AND_ESCROW_DURATION = 180
 FIAT_EXCHANGE_DURATION = 24
 
 # The name of the request header used for CSRF authentication.
-CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', cast=lambda v: [s.strip() for s in v.split(',')], default=[])
+CSRF_TRUSTED_ORIGINS = config(
+    "CSRF_TRUSTED_ORIGINS", cast=lambda v: [s.strip() for s in v.split(",")], default=[]
+)

@@ -12,9 +12,10 @@ Message fan-out (Telegram HTTP, Nostr, webhook) is not exercised here.
 
 from unittest.mock import MagicMock, patch
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from api.notifications import Notifications
+from api.tasks import send_webhook_test
 
 
 def _make_order(order_id=42):
@@ -72,3 +73,30 @@ class TestOrderUrl(TestCase):
         self.notifications.order_expired_untaken(order)
         description = mock_send.call_args_list[0].args[3]
         self.assertIn("http://test.onion/order/bazaar/123", description)
+
+
+@patch("api.notifications.Notifications.send_webhook_test")
+@patch("api.models.Robot")
+class TestWebhookTestTask(SimpleTestCase):
+    """Unit-tests the send_webhook_test task the RobotView queues on webhook changes."""
+
+    def test_loads_robot_and_sends_test(self, robot_manager, send_test):
+        robot = robot_manager.objects.filter.return_value.first.return_value
+
+        send_webhook_test(robot_id=7)
+
+        robot_manager.objects.filter.assert_called_once_with(id=7)
+        send_test.assert_called_once_with(robot)
+
+    def test_missing_robot_is_a_no_op(self, robot_manager, send_test):
+        robot_manager.objects.filter.return_value.first.return_value = None
+
+        send_webhook_test(robot_id=7)
+
+        send_test.assert_not_called()
+
+    def test_missing_robot_id_is_a_no_op(self, robot_manager, send_test):
+        send_webhook_test()
+
+        robot_manager.objects.filter.assert_not_called()
+        send_test.assert_not_called()
