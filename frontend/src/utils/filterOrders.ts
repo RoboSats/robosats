@@ -86,7 +86,12 @@ const filterOrders = function ({
       order.coordinatorShortAlias ?? '',
     );
     const typeChecks = order.type === baseFilter.type || baseFilter.type === null;
-    const modeChecks = baseFilter.mode === 'fiat' ? !(order.currency === 1000) : true;
+    const modeChecks =
+      baseFilter.mode === 'fiat'
+        ? order.currency !== 1000
+        : baseFilter.mode === 'swap'
+          ? order.currency === 1000
+          : true;
     const premiumChecks = premium !== null ? filterByPremium(order, premium) : true;
     const currencyChecks = order.currency === baseFilter.currency || baseFilter.currency === 0;
     const paymentMethodChecks =
