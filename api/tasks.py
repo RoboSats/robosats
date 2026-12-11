@@ -432,7 +432,7 @@ def cache_market():
         return
 
 
-@shared_task(name="", ignore_result=True, time_limit=120)
+@shared_task(name="nostr_send_order_event", ignore_result=True, time_limit=120)
 def nostr_send_order_event(order_id=None):
     if order_id:
         from api.models import Order
@@ -446,7 +446,7 @@ def nostr_send_order_event(order_id=None):
     return
 
 
-@shared_task(name="", ignore_result=True, time_limit=120)
+@shared_task(name="nostr_send_notification_event", ignore_result=True, time_limit=120)
 def nostr_send_notification_event(robot_id=None, order_id=None, text=None):
     if order_id:
         from api.models import Robot, Order
@@ -477,6 +477,20 @@ def nostr_send_forward_notification_event(robot_id=None, order_id=None, text=Non
 
         nostr = Nostr()
         async_to_sync(nostr.send_forward_notification_event)(robot, order, text)
+
+    return
+
+
+@shared_task(name="send_webhook_test", ignore_result=True, time_limit=120)
+def send_webhook_test(robot_id=None):
+    if robot_id:
+        from api.models import Robot
+        from api.notifications import Notifications
+
+        robot = Robot.objects.filter(id=robot_id).first()
+
+        if robot:
+            Notifications().send_webhook_test(robot)
 
     return
 

@@ -116,7 +116,7 @@ services:
       - .:/usr/src/robosats
       - ./node/lnd:/lnd
       - ./node/cln:/cln
-    command: celery -A robosats worker --loglevel=INFO --concurrency 4 --max-tasks-per-child=4 --max-memory-per-child=200000
+    command: sh /usr/src/robosats/scripts/celery-worker-entrypoint.sh
     depends_on:
       - redis
     network_mode: service:tor
