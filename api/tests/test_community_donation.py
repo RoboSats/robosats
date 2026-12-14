@@ -3,6 +3,8 @@ Tests for the community donation split: DEVFUND_COMMUNITY + DEVFUND_COMMUNITY_AD
 
 Covers:
   - api.utils.resolve_lightning_address  (LNURL-pay flow)
+  - metadata URL scheme selection (.onion → http, clearnet → https)
+  - LNURL HTTP timeout via LNURL_TIMEOUT (metadata + callback fetches)
   - api.tasks.send_devfund_donation      (split math + community task dispatch)
   - api.tasks.send_community_donation    (happy-path + failure branches)
 
@@ -27,6 +29,7 @@ a function body:
 """
 
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
 from django.test import TestCase
 
@@ -102,6 +105,24 @@ class TestResolveLightningAddress(TestCase):
         self.assertEqual(
             resolve_lightning_address("alice@example.com", 1_000, "hi"), bolt11
         )
+
+    def test_metadata_fetch_uses_configured_timeout(self):
+        from api.utils import _fetch_lnurlp_metadata
+
+        session = MagicMock()
+        with (
+            patch("api.utils.LNURL_TIMEOUT", 42),
+            patch("api.utils.get_session", return_value=session),
+        ):
+            _fetch_lnurlp_metadata(f"https://example.com/.well-known/lnurlp/{uuid4()}")
+
+        self.assertEqual(session.get.call_args.kwargs["timeout"], 42)
+
+    def test_callback_fetch_uses_configured_timeout(self):
+        with patch("api.utils.LNURL_TIMEOUT", 42):
+            _, session = _resolve_capturing_metadata_url(CLEARNET_ADDRESS)
+
+        self.assertEqual(session.get.call_args.kwargs["timeout"], 42)
 
     def test_invalid_format_no_at(self):
         from api.utils import resolve_lightning_address
@@ -271,6 +292,108 @@ class TestResolveLightningAddress(TestCase):
         # Both calls used the same URL
         urls = [c[0][0] for c in mock_fetch_meta.call_args_list]
         self.assertEqual(urls[0], urls[1])
+
+
+# ---------------------------------------------------------------------------
+# resolve_lightning_address – metadata URL scheme (.onion vs clearnet)
+# ---------------------------------------------------------------------------
+
+ONION_HOST = "conqn5h2fsqbdwhgpik3wpuite7n6sqt6y2lkckz4yakqo4f2ujq2oqd.onion"
+ONION_ADDRESS = f"TheBigLake@{ONION_HOST}"
+CLEARNET_ADDRESS = "TheBigLake@coinos.io"
+
+
+def _resolve_capturing_metadata_url(address, num_satoshis=1_000):
+    """Runs resolve_lightning_address with every network touch mocked and
+    returns (metadata_url, session): the URL handed to _fetch_lnurlp_metadata
+    and the mocked requests session used for the callback GET."""
+    from api.utils import resolve_lightning_address
+
+    captured = {}
+
+    def _capture(url):
+        captured["url"] = url
+        return _lnurlp_metadata()
+
+    inv_resp = MagicMock()
+    inv_resp.json.return_value = {"pr": "lnbc1000nfake"}
+    inv_resp.raise_for_status = MagicMock()
+    session = MagicMock()
+    session.get.return_value = inv_resp
+
+    with (
+        patch("api.utils.USE_TOR", True),
+        patch("api.utils._fetch_lnurlp_metadata", side_effect=_capture),
+        patch("api.utils.get_session", return_value=session),
+        patch("api.lightning.node.LNNode") as mock_lnnode,
+    ):
+        mock_lnnode.decode_payreq.return_value = DecodedPayReq(
+            num_satoshis=num_satoshis,
+            payment_hash="a" * 64,
+            created_at=0,
+            expiry=3600,
+            description="test",
+        )
+        resolve_lightning_address(address, num_satoshis, "hi")
+
+    return captured["url"], session
+
+
+class TestResolveLightningAddressScheme(TestCase):
+    def test_onion_address_uses_http_scheme(self):
+        url, _ = _resolve_capturing_metadata_url(ONION_ADDRESS)
+        self.assertEqual(url, f"http://{ONION_HOST}/.well-known/lnurlp/TheBigLake")
+
+    def test_clearnet_address_uses_https_scheme(self):
+        url, _ = _resolve_capturing_metadata_url(CLEARNET_ADDRESS)
+        self.assertEqual(url, "https://coinos.io/.well-known/lnurlp/TheBigLake")
+
+    def test_onion_scheme_is_case_insensitive_and_ignores_trailing_dot(self):
+        url, _ = _resolve_capturing_metadata_url(f"TheBigLake@{ONION_HOST.upper()}.")
+        self.assertEqual(url, f"http://{ONION_HOST}/.well-known/lnurlp/TheBigLake")
+
+    def test_onion_address_requires_tor(self):
+        from api.utils import resolve_lightning_address
+
+        with (
+            patch("api.utils.USE_TOR", False),
+            patch("api.utils._fetch_lnurlp_metadata") as mock_fetch_meta,
+        ):
+            with self.assertRaises(ValueError) as ctx:
+                resolve_lightning_address(ONION_ADDRESS, 1_000)
+
+        self.assertIn("USE_TOR", str(ctx.exception))
+        mock_fetch_meta.assert_not_called()
+
+    def test_onion_metadata_callback_is_fetched_as_returned(self):
+        from api.utils import resolve_lightning_address
+
+        callback = f"http://{ONION_HOST}/lnurlp/TheBigLake/cb"
+        inv_resp = MagicMock()
+        inv_resp.json.return_value = {"pr": "lnbc1000nfake"}
+        inv_resp.raise_for_status = MagicMock()
+        session = MagicMock()
+        session.get.return_value = inv_resp
+
+        with (
+            patch("api.utils.USE_TOR", True),
+            patch(
+                "api.utils._fetch_lnurlp_metadata",
+                return_value=_lnurlp_metadata(callback=callback),
+            ),
+            patch("api.utils.get_session", return_value=session),
+            patch("api.lightning.node.LNNode") as mock_lnnode,
+        ):
+            mock_lnnode.decode_payreq.return_value = DecodedPayReq(
+                num_satoshis=1_000,
+                payment_hash="a" * 64,
+                created_at=0,
+                expiry=3600,
+                description="test",
+            )
+            resolve_lightning_address(ONION_ADDRESS, 1_000, "hi")
+
+        self.assertEqual(session.get.call_args[0][0], callback)
 
 
 # ---------------------------------------------------------------------------
@@ -543,6 +666,38 @@ class TestSendCommunityDonation(TestCase):
         self.assertFalse(result)
         log_msg = order_mock.log.call_args[0][0]
         self.assertIn("LNURL resolution error", log_msg)
+
+    def test_resolution_failure_is_logged_to_celery_logger(self):
+        """Failures must reach the api.tasks logger too: Order.log is gated by
+        DISABLE_ORDER_LOGS and would otherwise hide the failure entirely."""
+        from api.tasks import send_community_donation
+
+        order_mock = MagicMock()
+        order_mock.id = 1
+
+        with (
+            patch("decouple.config", side_effect=_fake_config(_COMM_BASE_ENV)),
+            patch("api.models.Order") as mock_order_cls,
+            patch(
+                "api.utils.resolve_lightning_address",
+                side_effect=ValueError("metadata endpoint blocked"),
+            ),
+            self.assertLogs("api.tasks", level="WARNING") as logs,
+        ):
+            mock_order_cls.objects.get.return_value = order_mock
+            result = send_community_donation(1, 1_000, "test")
+
+        self.assertFalse(result)
+        self.assertIn(
+            "Community donation failed (LNURL resolution error)",
+            order_mock.log.call_args[0][0],
+        )
+        self.assertTrue(
+            any(
+                "Community donation failed (LNURL resolution error)" in line
+                for line in logs.output
+            )
+        )
 
     def test_payment_failure_returns_false(self):
         result, order_mock = _run_comm_task(pay_result=(False, "No route found"))

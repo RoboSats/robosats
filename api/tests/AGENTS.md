@@ -8,7 +8,7 @@ external call (config lookups, HTTP session, file I/O) is mocked via `unittest.m
 |---|---|
 | `test_errors.py` | `api/errors.py`'s `new_error()` decade routing (1000/2000/3000/4000/5000/6000/7000 → correct response field name) |
 | `test_utils.py` | `api/utils.py` helpers — exchange rates, base91, PGP, token validation (see detail below) |
-| `test_community_donation.py` | DevFund community split end-to-end (LNURL-pay, donation math, failure branches) |
+| `test_community_donation.py` | DevFund community split end-to-end (LNURL-pay incl. `.onion`→http / clearnet→https scheme selection, donation math, failure branches + Celery-logger visibility) |
 | `test_federation.py` | Federation JSON parsing and coordinator loading helpers |
 | `test_info.py` | `/api/info/` data construction |
 | `test_lightning_node.py` | LNNode method signatures and behaviour (mocked gRPC) |

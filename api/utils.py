@@ -24,6 +24,7 @@ logger = logging.getLogger("api.utils")
 TOR_PROXY = config("TOR_PROXY", default="127.0.0.1:9050")
 USE_TOR = config("USE_TOR", cast=bool, default=True)
 LNVENDOR = config("LNVENDOR", cast=str, default="LND")
+LNURL_TIMEOUT = config("LNURL_TIMEOUT", cast=int, default=30)
 
 
 def get_session():
@@ -207,7 +208,7 @@ def _fetch_lnurlp_metadata(lnurlp_url: str) -> dict:
     """
     session = get_session()
     try:
-        resp = session.get(lnurlp_url, timeout=10)
+        resp = session.get(lnurlp_url, timeout=LNURL_TIMEOUT)
         resp.raise_for_status()
         return resp.json()
     except Exception as e:
@@ -226,8 +227,9 @@ def resolve_lightning_address(
 
     Steps:
       1. Validate address format  (user@domain)
-      2. GET https://{domain}/.well-known/lnurlp/{user}  →  LNURL-pay metadata
-         (cached per address for 12 hours via _fetch_lnurlp_metadata)
+      2. GET {scheme}://{domain}/.well-known/lnurlp/{user}  →  LNURL-pay metadata
+         (https, or http for .onion domains; cached per address for 12 hours
+         via _fetch_lnurlp_metadata)
       3. Validate tag, minSendable / maxSendable bounds
       4. GET {callback}?amount={msat}[&comment=…]  →  bolt11 invoice
       5. Decode & verify the invoice amount matches num_satoshis exactly
@@ -242,7 +244,13 @@ def resolve_lightning_address(
         raise ValueError(f"Invalid Lightning Address format: {address!r}")
 
     # --- 2. fetch LNURL-pay metadata (cached 12 h) ---
-    lnurlp_url = f"https://{domain}/.well-known/lnurlp/{user}"
+    domain = domain.strip().lower().rstrip(".")
+    scheme = "http" if domain.endswith(".onion") else "https"
+    if domain.endswith(".onion") and not USE_TOR:
+        raise ValueError(
+            f"Onion address {address!r} requires USE_TOR=True to be resolved"
+        )
+    lnurlp_url = f"{scheme}://{domain}/.well-known/lnurlp/{user}"
     metadata = _fetch_lnurlp_metadata(lnurlp_url)
 
     # --- 3. validate metadata ---
@@ -277,7 +285,7 @@ def resolve_lightning_address(
 
     session = get_session()
     try:
-        inv_resp = session.get(callback, params=params, timeout=10)
+        inv_resp = session.get(callback, params=params, timeout=LNURL_TIMEOUT)
         inv_resp.raise_for_status()
         inv_data = inv_resp.json()
     except Exception as e:
