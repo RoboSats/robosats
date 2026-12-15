@@ -185,11 +185,31 @@ webhook/nostr_forward (see Product intent — ephemeral robots). On-demand (no b
 (fraction 0–1, default `0`) and `DEVFUND_COMMUNITY_ADDRESS` (Lightning Address
 `user@domain`) are set, `int(total_donation × DEVFUND_COMMUNITY)` sats are peeled off and
 `send_community_donation.delay(...)` is dispatched in parallel; the remainder goes to the
-devfund keysend as usual.  `send_community_donation` resolves the Lightning Address via
+devfund keysend as usual. The split floors (`int()`), so a total donation of 1–2 sats
+yields a 0-sat community share and only the devfund keysend fires.
+`send_community_donation` resolves the Lightning Address via
 LNURL-pay (`api.utils.resolve_lightning_address`) and pays the resulting BOLT11 invoice
-with `LNNode.pay_invoice`, recording an `LNPayment` with concept `COMDONAT` (6).  Any
+with `LNNode.pay_invoice`, recording an `LNPayment` with concept `COMDONAT` (6). Any
 failure in the community task (bad address, LNURL error, routing failure) is logged to the
 order and the task returns `False` silently — it never affects the devfund payment.
+Every failure/skip branch also logs to the `api.tasks` logger, so donation failures are
+visible in Celery logs even when `DISABLE_ORDER_LOGS` silences `order.log`.
+
+`resolve_lightning_address` scheme rule: the LNURL-pay metadata URL uses `https://`
+except for `.onion` domains, which use plain `http://` (onion services do not serve
+TLS; the domain is normalized — lowercased, trailing dot stripped — before the suffix
+check). An `.onion` address with `USE_TOR=False` fails fast with a `ValueError`
+naming `USE_TOR`. The `callback` URL returned by the provider's metadata is fetched
+as-is (never rewritten), so a provider whose metadata is `.onion` but whose callback
+is clearnet still routes that request through Tor via `get_session()`. Both LNURL
+HTTP fetches time out after `LNURL_TIMEOUT` (env, default 30 s) — deliberately
+generous because Tor circuit setup to onion services routinely exceeds a clearnet
+connect; the community task's 115 s soft limit still bounds the worst case of two
+sequential fetches. Rationale:
+clearnet providers behind Cloudflare reject Tor exits on the metadata endpoint
+(403 challenge), while the same provider's onion vhost serves the metadata over
+plain HTTP — e.g. `TheBigLake@coinos.io` vs
+`TheBigLake@conqn5h2fsqbdwhgpik3wpuite7n6sqt6y2lkckz4yakqo4f2ujq2oqd.onion`.
 
 ## Notifications (`notifications.py`)
 `send_notification` (`tasks.py`) is a pure message-name → `Notifications` method router.

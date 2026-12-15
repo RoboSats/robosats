@@ -1,7 +1,11 @@
+import logging
+
 from decouple import config
 from asgiref.sync import async_to_sync
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
+
+logger = logging.getLogger("api.tasks")
 
 
 @shared_task(name="users_cleansing", time_limit=600)
@@ -159,15 +163,15 @@ def send_devfund_donation(order_id, proceeds, reason):
     ).strip()
 
     if not (0.0 <= donation_fraction <= 1.0):
-        order.log(
-            f"Devfund donation skipped: DEVFUND={donation_fraction} is out of range [0, 1]"
-        )
+        message = f"Devfund donation skipped: DEVFUND={donation_fraction} is out of range [0, 1]"
+        order.log(message)
+        logger.warning(message)
         return False
 
     if not (0.0 <= community_fraction <= 1.0):
-        order.log(
-            f"Devfund donation skipped: DEVFUND_COMMUNITY={community_fraction} is out of range [0, 1]"
-        )
+        message = f"Devfund donation skipped: DEVFUND_COMMUNITY={community_fraction} is out of range [0, 1]"
+        order.log(message)
+        logger.warning(message)
         return False
 
     total_donation_sats = int(proceeds * donation_fraction)
@@ -249,13 +253,17 @@ def send_community_donation(order_id, num_satoshis, reason):
     order = Order.objects.get(id=order_id)
 
     if not community_address:
-        order.log("Community donation skipped: DEVFUND_COMMUNITY_ADDRESS is not set")
+        message = "Community donation skipped: DEVFUND_COMMUNITY_ADDRESS is not set"
+        order.log(message)
+        logger.warning(message)
         return False
 
     if num_satoshis <= 0:
-        order.log(
+        message = (
             f"Community donation skipped: amount is {num_satoshis} Sats (non-positive)"
         )
+        order.log(message)
+        logger.warning(message)
         return False
 
     comment = f"Community donation; {coordinator_alias}; {order}; {reason};"
@@ -264,7 +272,9 @@ def send_community_donation(order_id, num_satoshis, reason):
     try:
         invoice = resolve_lightning_address(community_address, num_satoshis, comment)
     except ValueError as e:
-        order.log(f"Community donation failed (LNURL resolution error): {e}")
+        message = f"Community donation failed (LNURL resolution error): {e}"
+        order.log(message)
+        logger.warning(message)
         return False
 
     # Decode to get payment_hash and expiry for the DB record
@@ -273,7 +283,9 @@ def send_community_donation(order_id, num_satoshis, reason):
         payment_hash = decoded.payment_hash
         expires_at = timezone.now() + datetime.timedelta(seconds=int(decoded.expiry))
     except Exception as e:
-        order.log(f"Community donation failed (invoice decode error): {e}")
+        message = f"Community donation failed (invoice decode error): {e}"
+        order.log(message)
+        logger.error(message)
         return False
 
     escrow_user = User.objects.get(
@@ -311,10 +323,12 @@ def send_community_donation(order_id, num_satoshis, reason):
         )
         return True
     else:
-        order.log(
+        message = (
             f"Community donation LNPayment({lnpayment.payment_hash},{str(lnpayment)}) "
             f"failed: {failure_reason}"
         )
+        order.log(message)
+        logger.warning(message)
         return False
 
 
