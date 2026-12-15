@@ -1197,7 +1197,7 @@ components:
           maxLength: 2000
         routing_budget_ppm:
           type: integer
-          maximum: 100001
+          maximum: 100000
           minimum: 0
           nullable: true
           description: Max budget to allocate for routing in PPM

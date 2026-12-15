@@ -163,9 +163,9 @@ class WithdrawRewardsTest(TestCase):
         self.assertEqual(error["error_code"], 3005)
         self.assertEqual(user.robot.earned_rewards, 500)
 
-    def test_zero_budget_does_not_deduct_rewards(self):
+    def test_zero_budget_uses_coordinator_fee_floor(self):
         self.routing_budget_ppm = 0
-        self.routing_budget_sats = 0
+        self.routing_budget_sats = 2
         self.num_satoshis = 500
         user = _make_user()
 

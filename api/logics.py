@@ -579,7 +579,9 @@ class Logics:
             if float(balance.onchain_fraction) > MIN_SWAP_POINT:
                 swap_fee_rate = MIN_SWAP_FEE
             else:
-                slope = (MAX_SWAP_FEE - MIN_SWAP_FEE) / (MAX_SWAP_POINT - MIN_SWAP_POINT)
+                slope = (MAX_SWAP_FEE - MIN_SWAP_FEE) / (
+                    MAX_SWAP_POINT - MIN_SWAP_POINT
+                )
                 swap_fee_rate = (
                     slope * (balance.onchain_fraction - MAX_SWAP_POINT) + MAX_SWAP_FEE
                 )
@@ -1923,16 +1925,21 @@ class Logics:
                 recent = withdrawals.filter(
                     created_at__gt=timezone.now() - timedelta(hours=24)
                 ).order_by("created_at")
-                withdrawn = recent.aggregate(sats=Sum("num_satoshis"))["sats"] or 0
-                if withdrawn + num_satoshis > global_max:
+                withdrawn = recent.aggregate(
+                    net=Sum("num_satoshis"), budget=Sum("routing_budget_sats")
+                )
+                withdrawn_total = int(withdrawn["net"] or 0) + int(
+                    withdrawn["budget"] or 0
+                )
+                if withdrawn_total + original_rewards > global_max:
                     # Room comes back as past withdrawals leave the 24-hour window.
                     until, freed = None, 0
-                    excess = withdrawn + num_satoshis - global_max
-                    if num_satoshis <= global_max:
-                        for created_at, sats in recent.values_list(
-                            "created_at", "num_satoshis"
+                    excess = withdrawn_total + original_rewards - global_max
+                    if original_rewards <= global_max:
+                        for created_at, net_sats, budget_sats in recent.values_list(
+                            "created_at", "num_satoshis", "routing_budget_sats"
                         ):
-                            freed += sats
+                            freed += int(net_sats) + int(budget_sats)
                             if freed >= excess:
                                 until = created_at + timedelta(hours=24)
                                 break
@@ -1945,7 +1952,11 @@ class Logics:
                         "bad_invoice": f"Reward withdrawals are paused for now. {when}"
                     }
 
-            if routing_budget_ppm is not None and routing_budget_ppm is not False:
+            if (
+                routing_budget_ppm is not None
+                and routing_budget_ppm is not False
+                and routing_budget_ppm > 0
+            ):
                 routing_budget_sats = original_rewards * routing_budget_ppm // 1_000_000
                 num_satoshis = (
                     original_rewards * (1_000_000 - routing_budget_ppm) // 1_000_000

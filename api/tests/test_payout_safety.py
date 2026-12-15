@@ -271,9 +271,10 @@ class WithdrawRewardsRateLimitTest(TestCase):
     All DB and LN calls are mocked.
     """
 
-    def _make_past_withdrawal(self, sats, seconds_ago):
+    def _make_past_withdrawal(self, sats, seconds_ago, budget_sats=0):
         w = MagicMock()
         w.num_satoshis = sats
+        w.routing_budget_sats = budget_sats
         w.created_at = timezone.now() - timedelta(seconds=seconds_ago)
         return w
 
@@ -309,10 +310,12 @@ class WithdrawRewardsRateLimitTest(TestCase):
             existing_withdrawals[0] if existing_withdrawals else None
         )
         withdrawals_qs.aggregate.return_value = {
-            "sats": sum(w.num_satoshis for w in existing_withdrawals)
+            "net": sum(w.num_satoshis for w in existing_withdrawals),
+            "budget": sum(w.routing_budget_sats for w in existing_withdrawals),
         }
         withdrawals_qs.values_list.return_value = [
-            (w.created_at, w.num_satoshis) for w in existing_withdrawals
+            (w.created_at, w.num_satoshis, w.routing_budget_sats)
+            for w in existing_withdrawals
         ]
 
         with (
@@ -403,4 +406,44 @@ class WithdrawRewardsRateLimitTest(TestCase):
             },
             existing_withdrawals=[recent_w],
         )
+        self.assertNotIn("paused", ctx.get("bad_invoice", ""))
+
+    def test_global_daily_max_counts_routing_budget_of_past_withdrawals(self):
+        user = _make_user(earned_rewards=500)
+        recent_w = self._make_past_withdrawal(
+            sats=8_000, seconds_ago=3600, budget_sats=2_000
+        )
+
+        valid, ctx = self._run_withdraw(
+            user,
+            config_overrides={
+                "REWARD_WITHDRAW_COOLDOWN": 0,
+                "REWARD_WITHDRAW_GLOBAL_DAILY_MAX": 10_000,
+                "PROPORTIONAL_ROUTING_FEE_LIMIT": 0.001,
+                "MIN_FLAT_ROUTING_FEE_LIMIT_REWARD": 2,
+            },
+            existing_withdrawals=[recent_w],
+        )
+
+        self.assertFalse(valid)
+        self.assertIn("bad_invoice", ctx)
+        self.assertIn("paused", ctx["bad_invoice"])
+
+    def test_global_daily_max_allows_when_prior_budget_leaves_room(self):
+        user = _make_user(earned_rewards=500)
+        recent_w = self._make_past_withdrawal(
+            sats=8_000, seconds_ago=3600, budget_sats=1_000
+        )
+
+        _, ctx = self._run_withdraw(
+            user,
+            config_overrides={
+                "REWARD_WITHDRAW_COOLDOWN": 0,
+                "REWARD_WITHDRAW_GLOBAL_DAILY_MAX": 10_000,
+                "PROPORTIONAL_ROUTING_FEE_LIMIT": 0.001,
+                "MIN_FLAT_ROUTING_FEE_LIMIT_REWARD": 2,
+            },
+            existing_withdrawals=[recent_w],
+        )
+
         self.assertNotIn("paused", ctx.get("bad_invoice", ""))

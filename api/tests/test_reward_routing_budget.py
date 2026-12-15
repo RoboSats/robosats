@@ -139,7 +139,7 @@ class RewardBudgetSerializerTest(SimpleTestCase):
                 self.assertEqual(serializer.validated_data["routing_budget_ppm"], value)
 
     def test_invalid_budget_is_rejected(self):
-        for value in (-1, 1.5, 100002, "invalid"):
+        for value in (-1, 1.5, 100001, 100002, "invalid"):
             with self.subTest(value=value):
                 serializer = ClaimRewardSerializer(
                     data={
@@ -172,7 +172,7 @@ class RewardPayoutCycleTest(TestCase):
                 (10001, 300, 9997, 3, "success", 0),
                 (100_000_000, 100000, 90_000_000, 10_000_000, "success", 0),
                 (10000, 1000, 9990, 10, "success", 100),
-                (10000, 0, 10000, 0, "success", 0),
+                (10000, 0, 10000, 10, "success", 0),
                 (10000, None, 10000, 10, "success", 0),
                 (10000, "omitted", 10000, 10, "success", 0),
                 (10000, 1000, 9990, 10, "failure", 0),
