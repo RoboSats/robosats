@@ -21,10 +21,15 @@ class-definition time (also import time), reused by every call.
 - `lookup_invoice_status(cls, lnpayment)` → **tuple** `(status, expiry_height)`.
 - `settle_hold_invoice(cls, preimage)` / `cancel_return_hold_invoice(cls, payment_hash)` →
   bool.
-- `validate_ln_invoice(cls, invoice, num_satoshis, routing_budget_ppm)` → **dict**
-  `{valid, context, description, payment_hash, created_at, expires_at}`.
-- `pay_invoice(cls, lnpayment)` — **rewards-withdrawal payouts only** (sole caller:
-  `Logics.withdraw_rewards`). Returns `(bool, Optional[str] failure_reason)` on all paths — consistent with CLN.
+- `validate_ln_invoice(cls, invoice, num_satoshis, routing_budget_ppm, routing_budget_sats=None)` → **dict**
+  `{valid, context, description, payment_hash, created_at, expires_at}`. When `routing_budget_sats`
+  is provided it takes precedence over `routing_budget_ppm` for the private-route-hint fee cap
+  check (`min_route_cost > cap` → reject). The comparison is strict `>` so a route whose cost
+  equals the cap exactly is accepted.
+- `pay_invoice(cls, lnpayment)` — used for rewards-withdrawal payouts (`Logics.withdraw_rewards`)
+  and community donations (`tasks.send_community_donation`). Fee limit is read directly from
+  `lnpayment.routing_budget_sats` (absolute sats, stored by the caller). Returns
+  `(bool, Optional[str] failure_reason)` on all paths — consistent across LND and CLN.
 - `follow_send_payment(cls, lnpayment, fee_limit_sat, timeout_seconds)` — **`fee_limit_sat`
   is absolute satoshis, not ppm** (converted by the caller in `tasks.py`). LND streams via
   `RouterStub.SendPaymentV2`; CLN polls `ListPays` in a loop with recursive retry.

@@ -726,9 +726,9 @@ class ClaimRewardSerializer(serializers.Serializer):
         help_text="A valid LN invoice with the reward amount to withdraw",
     )
     routing_budget_ppm = serializers.IntegerField(
-        default=0,
+        default=None,
         min_value=Decimal(0),
-        max_value=100_001,
+        max_value=100_000,
         allow_null=True,
         required=False,
         help_text="Max budget to allocate for routing in PPM",

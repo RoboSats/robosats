@@ -151,9 +151,16 @@ they mutate — see `api/AGENTS.md` for the endpoint/state-machine context)
   *slashed* robot's own `earned_rewards`.
 - `PENALTY_TIMEOUT` (env) drives `Robot.penalty_expiration`, set by `kick_taker`.
 - `withdraw_rewards(user, invoice, routing_budget_ppm)`: needs `earned_rewards >= 1`; sets
-  it to `0` before paying, re-credits on payment failure. No `routing_budget_ppm` given →
-  falls back to `max(sats * PROPORTIONAL_ROUTING_FEE_LIMIT,
-  MIN_FLAT_ROUTING_FEE_LIMIT_REWARD)` (marked "deprecate in the future" in-code).
+  `earned_rewards` to `0` before attempting payment; re-credits the original gross amount
+  on a confirmed FAILRO failure; ambiguous or in-flight outcomes leave it at `0` (double-spend
+  prevention). `routing_budget_ppm=None` **or** `routing_budget_ppm=0` both fall back to the
+  coordinator fee floor: `max(sats * PROPORTIONAL_ROUTING_FEE_LIMIT,
+  MIN_FLAT_ROUTING_FEE_LIMIT_REWARD)` — the budget is not deducted from `num_satoshis` in
+  either case. A positive `routing_budget_ppm` deducts the budget from `num_satoshis` (integer
+  division, no float rounding). The global daily cap (`REWARD_WITHDRAW_GLOBAL_DAILY_MAX`)
+  counts gross outflow — `num_satoshis + routing_budget_sats` — from past withdrawals so a
+  high routing budget cannot inflate spending beyond the cap. `ClaimRewardSerializer` enforces
+  `0 ≤ routing_budget_ppm ≤ 100_000` matching the `LNPayment` model validator.
 - `summarize_trade(order, user)`: valid only for `SUC`/`PAY`/`FAI`. Computes per-role
   `trade_fee_percent` from `FEE`/`MAKER_FEE_SPLIT` and bond size in sats/percent.
 
