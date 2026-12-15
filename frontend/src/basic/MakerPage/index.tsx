@@ -25,6 +25,8 @@ const MakerPage = (): React.JSX.Element => {
 
   const maxHeight = (windowSize.height - navbarHeight) * 0.85 - 3;
   const [showMatches, setShowMatches] = useState<boolean>(false);
+  const amountRangeState = useState(true);
+  const isRange = maker.advancedOptions && amountRangeState[0];
   const [openNoRobot, setOpenNoRobot] = useState<boolean>(false);
   const [clickedOrder, setClickedOrder] = useState<{ id: number; shortAlias: string }>();
   const [openVisitThirdParty, setOpenVisitThirdParty] = useState<boolean>(false);
@@ -42,6 +44,7 @@ const MakerPage = (): React.JSX.Element => {
       premium: maker.premium ?? null,
       paymentMethods: maker.paymentMethods,
       amountFilter: {
+        isRange,
         amount: maker.amount ?? null,
         minAmount: maker.minAmount ?? null,
         maxAmount: maker.maxAmount ?? null,
@@ -51,6 +54,7 @@ const MakerPage = (): React.JSX.Element => {
   }, [
     federation.book,
     fav,
+    isRange,
     maker.premium,
     maker.amount,
     maker.minAmount,
@@ -134,6 +138,7 @@ const MakerPage = (): React.JSX.Element => {
           }}
         >
           <MakerForm
+            amountRangeState={amountRangeState}
             disableRequest={matches.length > 0 && !showMatches}
             collapseAll={showMatches}
             onSubmit={() => {

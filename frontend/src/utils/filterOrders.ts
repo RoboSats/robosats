@@ -2,6 +2,7 @@ import { type PublicOrder, type Favorites, type Federation } from '../models';
 import thirdParties from '../../static/thirdparties.json';
 
 interface AmountFilter {
+  isRange: boolean;
   amount: string | number | null;
   minAmount: string | number | null;
   maxAmount: string | number | null;
@@ -44,10 +45,11 @@ const filterByHost = function (
 };
 
 const filterByAmount = function (order: PublicOrder, filter: AmountFilter): boolean {
-  const filterMaxAmount =
-    Number(filter.amount !== '' ? filter.amount : filter.maxAmount) * (1 + filter.threshold);
-  const filterMinAmount =
-    Number(filter.amount !== '' ? filter.amount : filter.minAmount) * (1 - filter.threshold);
+  const min = filter.isRange ? filter.minAmount : filter.amount;
+  const max = filter.isRange ? filter.maxAmount : filter.amount;
+  if (min == null || max == null || min === '' || max === '') return false;
+  const filterMaxAmount = Number(max) * (1 + filter.threshold);
+  const filterMinAmount = Number(min) * (1 - filter.threshold);
 
   const orderMinAmount = Number(
     order.amount === '' || order.amount === null ? order.min_amount : order.amount,
