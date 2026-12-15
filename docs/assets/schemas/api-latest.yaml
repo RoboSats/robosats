@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: RoboSats REST API
-  version: 0.8.6
+  version: 0.8.8
   x-logo:
     url: https://raw.githubusercontent.com/Robosats/robosats/main/frontend/static/assets/images/robosats-0.1.1-banner.png
     backgroundColor: '#FFFFFF'
@@ -109,6 +109,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/Chat'
           description: ''
+  /api/federation/:
+    get:
+      operationId: federation_retrieve
+      description: |2
+
+        Returns the coordinator's full federation document — identical in schema
+        to `api/federation.json`.
+
+        **This endpoint is only fetched by clients when the hash-based vote
+        (Phase B of federation discovery) produces a winning hash that differs
+        from the client's own bundled seed hash.**  In the common case where
+        nothing has changed the client never calls this endpoint at all; it
+        learns the hash via the `federation_hash` field on `/api/info/`.
+
+        After receiving the document the client recomputes its canonical hash
+        locally and requires it to equal the winning hash from the vote, ensuring
+        the coordinator cannot serve a document that differs from what it
+        committed to via `/api/info/`.
+
+        The coordinator reads its federation document from `FEDERATION_JSON_PATH`
+        (env var, defaults to `api/federation.json`).  Operators can update that
+        file at any time to change their federation vote without a release.
+      summary: Get full federation list
+      tags:
+      - federation
+      security:
+      - tokenAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                description: The federation document — identical in schema to api/federation.json.
+                additionalProperties: true
+          description: ''
   /api/historical/:
     get:
       operationId: historical_list
@@ -171,6 +208,12 @@ paths:
           - on-chain swap fees
         - Development fund
           - devfund donation percentage
+        - Federation
+          - `federation_hash`: SHA-256 of this coordinator's normalized canonical
+            federation document.  Clients collect this from all coordinators and run
+            a majority vote to detect federation list changes without any additional
+            requests.  Only when the winning hash differs from the client's seed does
+            the client fetch `/api/federation/` once to obtain the full document.
       summary: Get info
       tags:
       - info
@@ -872,6 +915,18 @@ paths:
                     type: string
                     nullable: true
                     description: API key sent in X-API-Key header for webhook authentication
+                  nostr_forward_pubkey:
+                    type: string
+                    nullable: true
+                    description: Nostr public key for forwarded notifications
+                  nostr_forward_relay:
+                    type: string
+                    nullable: true
+                    description: Private .onion relay for forwarded notifications
+                  nostr_forward_enabled:
+                    type: boolean
+                    default: false
+                    description: Whether Nostr forwarding is enabled
               examples:
                 SuccessfullyRetrievedRobot:
                   value:
@@ -895,7 +950,7 @@ paths:
       operationId: robot_update
       description: |2
 
-        Update the robot's webhook notification settings.
+        Update the robot's webhook and Nostr forwarding notification settings.
 
         Webhooks allow you to receive HTTP POST notifications to your own server
         when order events occur. **Only `.onion` URLs are accepted** for privacy.
@@ -910,9 +965,16 @@ paths:
 
         If `webhook_api_key` is set, it will be sent in the `X-API-Key` header.
 
-        **Note:** Webhook is enabled automatically when a valid .onion URL is set.
-        A test notification will be sent when the webhook URL is configured.
-      summary: Update robot webhook settings
+        A test notification is sent when the webhook URL changes or webhooks are
+        enabled.
+
+        Nostr forwarding requires a valid hex or npub public key and a `ws` or
+        `wss` `.onion` relay. Both are required when forwarding is enabled.
+
+        Providing the destination public key lets the coordinator associate it
+        with this robot. The relay sees the recipient public key. If it requires
+        NIP-42 authentication, it also sees the coordinator's public key.
+      summary: Update robot notification settings
       tags:
       - robot
       security:
@@ -935,13 +997,27 @@ paths:
                     type: string
                     nullable: true
                     description: API key sent in X-API-Key header
+                  nostr_forward_pubkey:
+                    type: string
+                    nullable: true
+                    description: Nostr public key for forwarded notifications
+                  nostr_forward_relay:
+                    type: string
+                    nullable: true
+                    description: Private .onion relay for forwarded notifications
+                  nostr_forward_enabled:
+                    type: boolean
+                    description: Whether Nostr forwarding is enabled
               examples:
-                SuccessfullyUpdatedWebhookSettings:
+                SuccessfullyUpdatedNotificationSettings:
                   value:
                     webhook_url: http://myserver.onion/webhook
                     webhook_enabled: true
                     webhook_api_key: my-secret-key
-                  summary: Successfully updated webhook settings
+                    nostr_forward_pubkey: npub16sfzpqkjrunmweeu4tj9z83pv4cwweqcnc5kyxctzdgpelng73zqms3kqr
+                    nostr_forward_relay: ws://myrelay.onion
+                    nostr_forward_enabled: true
+                  summary: Successfully updated notification settings
           description: ''
         '400':
           content:
@@ -954,6 +1030,16 @@ paths:
                     items:
                       type: string
                     description: Validation errors for webhook_url field
+                  nostr_forward_pubkey:
+                    type: array
+                    items:
+                      type: string
+                    description: Validation errors for the Nostr public key
+                  nostr_forward_relay:
+                    type: array
+                    items:
+                      type: string
+                    description: Validation errors for the Nostr relay
               examples:
                 InvalidURL(not.onion):
                   value:
@@ -1203,7 +1289,8 @@ components:
           description: Swap fees to perform on-chain transaction (percent)
         blossom_enabled:
           type: boolean
-          description: Whether the coordinator offers encrypted image uploads via Blossom in chat
+          description: Whether the coordinator offers encrypted image uploads via
+            Blossom in chat
         version:
           $ref: '#/components/schemas/Version'
         notice_severity:
@@ -1212,15 +1299,25 @@ components:
           type: string
         notice_message:
           type: string
+        federation_hash:
+          type: string
+          description: SHA-256 of the normalized canonical federation document served
+            by this coordinator. Clients collect this hash from all coordinators via
+            the already-polled /api/info/ response and run a majority vote to determine
+            the current federation list without any additional requests. Only when
+            the winning hash differs from the client's own seed does the client fetch
+            /api/federation/ once to obtain the full document.
       required:
       - active_robots_today
       - alternative_name
       - alternative_site
+      - blossom_enabled
       - bond_size
       - book_liquidity
       - cln_version
       - current_swap_fee_rate
       - devfund
+      - federation_hash
       - last_day_nonkyc_btc_premium
       - last_day_volume
       - lifetime_volume
@@ -1241,7 +1338,6 @@ components:
       - swap_enabled
       - taker_fee
       - version
-      - blossom_enabled
     ListNotification:
       type: object
       properties:
@@ -1436,6 +1532,13 @@ components:
           type: string
           nullable: true
           maxLength: 240
+        signature:
+          type: string
+          writeOnly: true
+          nullable: true
+          description: Cleartext PGP signature (SHA512) of `make:{unix_ts}` made with
+            the robot key. Must be within 300 seconds of server time.
+          maxLength: 15000
       required:
       - currency
       - type
@@ -1941,6 +2044,12 @@ components:
         pubkey:
           type: string
           description: Robot's nostr hex pubkey
+        signature:
+          type: string
+          nullable: true
+          description: Cleartext PGP signature (SHA512) of `review:{pubkey}` made
+            with the robot key.
+          maxLength: 15000
       required:
       - pubkey
     StatusEnum:
@@ -1990,6 +2099,12 @@ components:
       properties:
         wantsStealth:
           type: boolean
+        signature:
+          type: string
+          nullable: true
+          description: Cleartext PGP signature (SHA512) of `stealth:{unix_ts}` made
+            with the robot key. Must be within 300 seconds of server time.
+          maxLength: 15000
       required:
       - wantsStealth
     Summary:
@@ -2177,6 +2292,12 @@ components:
           - $ref: '#/components/schemas/StatusEnum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
+        signature:
+          type: string
+          nullable: true
+          description: Cleartext PGP signature (SHA512) of `{action}:{order_id}:{shortAlias}`
+            made with the robot key.
+          maxLength: 15000
       required:
       - action
     UpdateOrderResponse:

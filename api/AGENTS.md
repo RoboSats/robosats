@@ -51,6 +51,64 @@ submit_statement, dispute, cancel, confirm, undo_confirm, rate_platform`. Option
 `cancel_status` is an optimistic-concurrency guard — `Logics.cancel_order` rejects if
 `order.status != cancel_status`.
 
+## Signed actions — bearer = read credential, PGP = write credential
+
+The `tokenSHA256` bearer header is derived only from the token and is identical across all
+coordinators, so a coordinator (or anyone who steals the header) can replay it at any other
+coordinator and act there as the robot (GHSA-22q8-9ghc-jg3h). Reads can stay bearer-
+authenticated; every **state-changing** request additionally requires a cleartext PGP
+signature (`signature` body field) made with the robot's private key, verified against
+`robot.public_key` via `api/utils.py` helpers. An attacker holding only the auth headers
+(`pub_key` + `enc_priv_key`) cannot sign — the token (passphrase) is the missing secret.
+
+Wire format (byte-exact; mirrored in `frontend/src/utils/actionSignature.ts`):
+
+| Request                        | Signed content                            | Window |
+| ------------------------------ | ----------------------------------------- | ------ |
+| `POST /api/order/` (all actions) | `{action}:{order_id}:{shortAlias}`        | none   |
+| `POST /api/make/`              | `make:{shortAlias}:{unix_ts}`             | ±300 s |
+| `POST /api/stealth/`           | `stealth:{shortAlias}:{unix_ts}`          | ±300 s |
+| `PUT /api/robot/`              | `robot:{shortAlias}:{unix_ts}`            | ±300 s |
+| `POST /api/review/`            | `review:{pubkey}`                         | none (idempotent, binds write-once nostr pubkey) |
+
+- `{shortAlias}` is `get_federation_short_alias()` (never raw `COORDINATOR_ALIAS`), the
+  same value the frontend signs with.
+- Every signed content carries the coordinator alias, so a signature captured at one
+  coordinator cannot be replayed at another. `validate_signed_action_timestamp` builds
+  the expected alias itself from `get_federation_short_alias()` — a mismatch rejects
+  with **error 1061** (distinct from 1048 malformed / 1060 clock skew; a replayed
+  signature is neither).
+- `submit_statement` carries two signatures: the action signature above **and** the
+  `statement` field is itself a cleartext-signed payload (invoice pattern) — the view
+  extracts the text with `verify_signed_message` before `Logics.dispute_statement`.
+  `verify_signed_message` undoes the RFC4880 dash-escaping (`"- "` prefix) openpgp.js/gpg
+  apply to cleartext lines starting with `-` — attached dispute chat logs (JSON with
+  embedded `PGP MESSAGE` armor) are full of such lines, and the coordinator must receive
+  the payload byte-faithful to what the client signed. Two more byte-level details are
+  load-bearing in `verify_signed_message`: the signed message is handed to gpg as
+  **UTF-8 bytes** (python-gnupg 0.5.7 re-encodes `str` inputs with its latin-1 default,
+  so any non-ASCII statement — accents, emoji, guaranteed in attached chat logs — hashed
+  different bytes than openpgp.js signed and failed with error 1048), and the extracted
+  cleartext has its RFC4880 CRLF line endings normalized back to LF before
+  dash-unescape (openpgp.js emits the armor body with CRLF; without normalization the
+  stored statement kept stray `\r` and no longer matched the client-built JSON).
+- `update_invoice`/`update_address` keep their pre-existing per-payload signature checks,
+  now alongside the uniform action signature.
+- `validate_action_signature(user, expected_content, signature)` and
+  `validate_signed_action_timestamp(user, action, signature)` return `(True, None)` or
+  `(False, new_error(1048))`. Timestamped actions must be within
+  `ACTION_SIGNATURE_WINDOW` (300 s) of server time; `review` is exempt (idempotent,
+  binds the write-once nostr pubkey). Both helpers fetch the Robot row with
+  `Robot.objects.get(user=user)` instead of `user.robot`: accessing the reverse
+  relation caches the instance on `request.user` for the whole request, so a
+  mid-request penalty mutation (`kick_taker` on pretaker cancel) would be invisible
+  to `is_penalized` when the view builds its GET response afterwards.
+- Validation runs before any mutation — on `take`, before the `transaction.atomic`
+  `select_for_update` block.
+- `REQUIRE_SIGNED_ACTIONS` (default `true`) is a temporary escape hatch for coordinators
+  mid-upgrade: `false` restores the pre-hardening behaviour for outdated desktop/Android
+  clients. Never deploy it permanently — with it off, a stolen bearer can settle escrow.
+
 ## Order state machine
 19 statuses in `api/models/order.py` — see `api/models/AGENTS.md` for the full enum, expiry
 reasons, `t_to_expire` table.
@@ -93,8 +151,9 @@ and `api/models/AGENTS.md`'s **Trade economics**).
 - `cancel_order()` / `collaborative_cancel()` — branches per status; post-escrow
   collaborative cancel is **always free** (see Product intent — `oas_schemas.py`'s "future
   cost" text is stale)
-- `open_dispute()` / `automatic_dispute_resolution()` / `dispute_statement()` — dispute flow;
-  auto-resolution short-circuits when one side never wrote in chat (char limits: see Traps)
+- `open_dispute()` / `dispute_statement()` — dispute flow; every timeout-dispute settles
+  escrow and both bonds to the coordinator immediately (full custody path, no auto-resolution;
+  char limits for statements: see Traps)
 - `order_expires()` — general timeout handler, branches per status; CHA/FSE timeout
   **auto-opens a dispute** (see Product intent)
 - `calc_sats()` / `satoshis_now()` / `price_and_premium_now()` — fiat↔sats conversion
@@ -115,10 +174,12 @@ and `api/models/AGENTS.md`'s **Trade economics**).
 
 `cache_market`'s registered name differs from its fn name (`cache_market`) — search by
 registered name. `users_cleansing` deletes robots +12h old, never traded, no rewards/TG/
-webhook (see Product intent — ephemeral robots). On-demand (no beat entry):
+webhook/nostr_forward (see Product intent — ephemeral robots). On-demand (no beat entry):
 `follow_send_payment` (dispatched by `follow_invoices.py`), `send_devfund_donation`,
 `send_community_donation`, `nostr_send_order_event`/`nostr_send_notification_event`
-(both registered `name=""`), `send_notification` (message-name router only).
+(both registered `name=""`), `nostr_send_forward_notification_event` (registered
+`name="nostr_send_forward_notification_event"`), `send_notification`
+(message-name router only).
 
 `send_devfund_donation` computes the community split first: if both `DEVFUND_COMMUNITY`
 (fraction 0–1, default `0`) and `DEVFUND_COMMUNITY_ADDRESS` (Lightning Address
@@ -132,15 +193,17 @@ order and the task returns `False` silently — it never affects the devfund pay
 
 ## Notifications (`notifications.py`)
 `send_notification` (`tasks.py`) is a pure message-name → `Notifications` method router.
-Fan-out (in-app record, Telegram, Nostr DM, `.onion` webhook) happens in
+Fan-out (in-app record, Telegram, Nostr DM, Nostr forward DM, `.onion` webhook) happens in
 `Notifications.send_message`, called per event — except `welcome` (Telegram only; see
 Traps for a dispatch bug). Message types: `welcome`, `order_published`,
 `order_taken_confirmed`, `fiat_exchange_starts`, `new_chat_message`, `trade_successful`,
 `dispute_opened`, `collaborative_cancelled`, `lightning_failed`, `order_expired_untaken`,
 `public_order_cancelled`, `coordinator_cancelled`, `dispute_closed`. `new_chat_message`
 throttles on `CHAT_NOTIFICATION_TIMEGAP` min (env, default 5) since the prior chatroom
-message — except the first message, which always notifies. Webhooks restricted to
-`.onion` via `Robot.is_valid_onion_url` (`@staticmethod`, not a model constraint).
+message — except the first message, which always notifies. Webhooks restricted to `.onion` via `Robot.is_valid_onion_url` (`@staticmethod`, not a
+model constraint). Nostr forward DMs require both a valid hex or npub pubkey and a `ws`/
+`wss` `.onion` relay URL validated by `Robot.is_valid_onion_relay_url`; the serializer
+normalises the pubkey to canonical 32-byte hex before storage.
 Telegram descriptions embed `Notifications.order_url(order)` —
 `http://{HOST_NAME}/order/{shortAlias}/{order.id}` where `shortAlias` comes from
 `get_federation_short_alias()` (`api/utils.py`): `COORDINATOR_ALIAS` (normalized:
@@ -194,7 +257,11 @@ Public reads cached in Redis (`CACHES` default → `REDIS_URL`): `BookView` key 
 TTL 10s (`BOOK_CACHE_TTL`, only HTTP 200 cached — 404 "no orders" is not), `InfoView` key `info`
 TTL 30s (`INFO_CACHE_TTL`), `PriceView` key `price` TTL 30s (`PRICE_CACHE_TTL`). No manual
 invalidation — short TTLs suffice; book staleness is invisible to clients because frontends
-update the live book via Nostr kind 38383, not `/api/book/`.
+update the live book via Nostr kind 38383, not `/api/book/`. `BookView` parses `currency`/`type`
+via `parse_int_param` (`api/utils.py`, shared with `chat/`) **before** the cache key is built —
+non-integer input gets 400/1057 and never reaches Redis as a key. Query-param error codes:
+1057 (book currency/type), 1058 (make: unknown currency id), 6004 (chat: order_id/offset);
+order `order_id` parse failures reuse 1042.
 
 ## `/api/review/` — coordinator rating token
 `ReviewView.post(request)`:
@@ -253,12 +320,13 @@ guard on the dispute itself, not an SLA for coordinator resolution. Federation t
 on careful, unhurried dispute adjudication — disputes are never auto-rushed or auto-resolved
 against a user's favour once the coordinator has taken custody.
 
-**Both-silent auto-resolution** (`automatic_dispute_resolution`): if both parties wrote zero
-chat messages and fiat was never marked sent, the escrow is returned but both bonds are
-settled to the coordinator and **held indefinitely** — not split, not returned — until one
-of the peers appears and contacts the coordinator. This is consistent with the same trust
-stance: the coordinator cannot know who is at fault without evidence, so it holds the bonds
-as a neutral custodian rather than making an arbitrary automatic call.
+**No automatic dispute resolution.** Chat now runs over Nostr; the coordinator's
+`chat.models.Message` table is no longer a reliable record of who participated. Deciding
+a winner based on coordinator-side message counts would punish a robot that wrote in chat
+via Nostr but whose message was not stored locally. `automatic_dispute_resolution` has
+been removed. Every dispute opened by a CHA/FSE timeout follows the same full custody
+path as a user-triggered dispute: escrow and both bonds are settled to the coordinator,
+the order moves to `DIS`, and the coordinator resolves it manually via the admin.
 
 ## Traps
 Both nostr Celery tasks registered with empty `name=""`. `send_telegram_message` retries
@@ -305,4 +373,17 @@ exceptions could restore rewards they already received (exploit).
 
 ## Rules
 
-- Always update or create integration and/or unitary tests in ../tests
+- Always update or create tests covering any change in the same branch (see root `AGENTS.md` Testing section for the full policy and coverage-floor ratchet rule).
+
+### Testing — which suite to use
+
+| Change type | Suite | Location |
+|---|---|---|
+| `Logics` math, fees, bond/payout calculation | Unit (mocked) | `api/tests/` |
+| `utils.py` helpers, serializer validation, task logic, notifications, Nostr event construction | Unit (mocked) | `api/tests/` |
+| Endpoint behaviour, HTTP status codes, response schema | Integration | `/tests/` |
+| Order state-machine transitions, escrow/bond payment flows | Integration | `/tests/` |
+
+- Unit tests use `unittest.mock`; patch at the definition site — see `api/tests/AGENTS.md` for the canonical patch-target mapping.
+- Integration tests must call `assertResponse` (schema validation via drf-spectacular) on every new endpoint assertion.
+- Run `coverage run manage.py test && coverage report` locally before opening a PR to confirm no regression; see root `AGENTS.md` Testing section.

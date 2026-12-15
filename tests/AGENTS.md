@@ -22,6 +22,7 @@ Tests require `docker-tests.yml` stack running:
 | `test_api_cache.py` | Redis response-cache behavior for `/api/book/`, `/api/info/`, `/api/price/` (locmem cache override, no Redis dependency) |
 | `test_api_limits.py` | `/api/limits/` endpoint |
 | `test_api_robot_webhook.py` | Robot webhook notification delivery |
+| `test_input_validation.py` | Malformed/SQLi query params on `/api/book/`, `/api/order/`, `/api/chat/`, `/api/make/` return 400/404 with stable `error_code` (never 500); take guards (amount missing/out-of-range, non-public order 1046) — no Lightning dependency |
 | `test_frontend_fetch.py` | Frontend asset serving |
 | `test_grpc_stubs.py` | gRPC stub generation / import sanity |
 | `test_nostr_relay.py` | Nostr relay connectivity and event filtering |
@@ -71,6 +72,7 @@ python manage.py test tests  # all tests
 ```
 
 ## Agent Guidelines
+- Integration tests here are **required** per the root `AGENTS.md` Testing policy for any change to an API endpoint, the order state machine, or Lightning/escrow flows.
 - Add new trade flow tests to `TradeTest` in `test_trade_pipeline.py`
 - Endpoint-specific tests belong in their own `test_api_*.py` file
 - Use `Trade` utility class for any test that needs a live order — do not reproduce the multi-step setup manually
