@@ -90,10 +90,12 @@ class WithdrawRewardsTest(TestCase):
             ) as pay,
             patch(
                 "api.logics.config",
-                side_effect=lambda key: {
+                side_effect=lambda key, **kw: {
                     "PROPORTIONAL_ROUTING_FEE_LIMIT": 0.001,
                     "MIN_FLAT_ROUTING_FEE_LIMIT_REWARD": 2,
-                }[key],
+                    "REWARD_WITHDRAW_COOLDOWN": 0,
+                    "REWARD_WITHDRAW_GLOBAL_DAILY_MAX": 0,
+                }.get(key, kw.get("default", 0)),
             ),
         ):
             # transaction.atomic() as context manager

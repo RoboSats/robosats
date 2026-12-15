@@ -201,12 +201,23 @@ class RewardAccountingTest(TestCase):
         staked_bond = SimpleNamespace(sender=rewarded, num_satoshis=200)
         order = SimpleNamespace(id=1, proceeds=0, save=MagicMock(), log=MagicMock())
 
+        real_bond = LNPayment.objects.get(
+            payment_hash=hashlib.sha256(b"slashed-pending").hexdigest()
+        )
+        slashed_bond.pk = real_bond.pk
+        slashed_bond.payment_hash = real_bond.payment_hash
+
         def pay(payment):
             with (
                 patch("api.logics.config", return_value=0.5),
                 patch("api.logics.send_devfund_donation.delay"),
+                patch.object(Logics, "reward_source_problem", return_value=None),
             ):
-                Logics.add_slashed_rewards(order, slashed_bond, staked_bond)
+                order.pk = None
+                order.refresh_from_db = MagicMock()
+                with patch("api.logics.Order.objects") as mock_order_qs:
+                    mock_order_qs.filter.return_value.update.return_value = 1
+                    Logics.add_slashed_rewards(order, slashed_bond, staked_bond)
             return self._settle(payment, LNPayment.Status.SUCCED)
 
         self.assertEqual(self._withdraw(pay), (True, None))
