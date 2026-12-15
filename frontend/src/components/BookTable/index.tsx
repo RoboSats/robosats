@@ -26,6 +26,7 @@ import {
   type GridRowIdGetter,
 } from '@mui/x-data-grid';
 import currencyDict from '../../utils/currencies';
+import bookSatsNow from '../../utils/bookSatsNow';
 import { type PublicOrder } from '../../models';
 import { filterOrders, hexToRgb, statusBadgeColor, pn, amountToString } from '../../utils';
 import BookControl from './BookControl';
@@ -664,16 +665,10 @@ const BookTable = ({
       headerName: t('Sats now'),
       type: 'number',
       flex: 1,
-      renderCell: (params: { row: PublicOrder }) => {
-        const limits = federation.getLimits(params.row.coordinatorShortAlias ?? '');
-        const amount =
-          params.row.has_range === true
-            ? parseFloat(params.row.max_amount ?? '0')
-            : parseFloat(params.row.amount ?? '0');
-        const premium = parseFloat(params.row.premium ?? '0');
-        const price =
-          (limits[(params.row.currency ?? 0).toString()]?.price ?? 1) * (1 + premium / 100);
-        const satoshisNow = (100000000 * amount) / price;
+      valueGetter: (_value: unknown, row: PublicOrder) =>
+        bookSatsNow(row, federation.getLimits(row.coordinatorShortAlias ?? '')),
+      renderCell: (params: GridRenderCellParams<PublicOrder, number | null>) => {
+        const satoshisNow = params.value;
 
         return (
           <div
@@ -682,9 +677,13 @@ const BookTable = ({
               onOrderClicked(params.row.id, params.row.coordinatorShortAlias ?? '');
             }}
           >
-            {satoshisNow > 1000000
-              ? `${pn(Math.round(satoshisNow / 10000) / 100)} M`
-              : `${pn(Math.round(satoshisNow / 1000))} K`}
+            {satoshisNow == null ? (
+              <Skeleton variant='rectangular' width='3em' height='1em' />
+            ) : satoshisNow > 1000000 ? (
+              `${pn(Math.round(satoshisNow / 10000) / 100)} M`
+            ) : (
+              `${pn(Math.round(satoshisNow / 1000))} K`
+            )}
           </div>
         );
       },
