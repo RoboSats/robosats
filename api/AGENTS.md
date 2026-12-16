@@ -176,10 +176,21 @@ and `api/models/AGENTS.md`'s **Trade economics**).
 registered name. `users_cleansing` deletes robots +12h old, never traded, no rewards/TG/
 webhook/nostr_forward (see Product intent — ephemeral robots). On-demand (no beat entry):
 `follow_send_payment` (dispatched by `follow_invoices.py`), `send_devfund_donation`,
-`send_community_donation`, `nostr_send_order_event`/`nostr_send_notification_event`
-(both registered `name=""`), `nostr_send_forward_notification_event` (registered
-`name="nostr_send_forward_notification_event"`), `send_notification`
+`send_community_donation`, `nostr_send_order_event`, `nostr_send_notification_event`,
+`nostr_send_forward_notification_event`, `send_webhook_test` (queued by `RobotView.put`
+when the webhook URL changes or is first enabled — runs the sync
+`Notifications.send_webhook_test` POST off the request path), `send_notification`
 (message-name router only).
+
+**Queues** (`CELERY_TASK_ROUTES` in `robosats/settings.py`): `payments`
+(`follow_send_payment`, `send_devfund_donation`, `send_community_donation`), `notify`
+(`send_notification`, the three nostr tasks, `send_webhook_test`), `celery` (default —
+all beat maintenance tasks). Slots (`--concurrency`) are per worker process, so queue
+isolation requires separate worker processes: `scripts/celery-worker-entrypoint.sh`
+runs one per queue inside the same container. User-facing sinks (webhooks, Telegram,
+user relays) can hold a `notify` slot for up to the task time limit but can never
+starve payments or beat tasks. `CELERY_WORKER_PREFETCH_MULTIPLIER=1` so a long
+payment does not hoard queued payments.
 
 `send_devfund_donation` computes the community split first: if both `DEVFUND_COMMUNITY`
 (fraction 0–1, default `0`) and `DEVFUND_COMMUNITY_ADDRESS` (Lightning Address
@@ -329,7 +340,7 @@ path as a user-triggered dispute: escrow and both bonds are settled to the coord
 the order moves to `DIS`, and the coordinator resolves it manually via the admin.
 
 ## Traps
-Both nostr Celery tasks registered with empty `name=""`. `send_telegram_message` retries
+`send_telegram_message` retries
 unbounded (`while True`/`except: pass`). `send_notification` routes
 `"taker_expired_b4bond"` to a non-existent method → `AttributeError` if triggered.
 `send_notification(message="welcome")` passes an `Order` but `Notifications.welcome`
