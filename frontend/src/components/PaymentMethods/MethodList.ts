@@ -100,6 +100,7 @@ export const fiatMethods: PaymentMethod[] = [
   { name: 'Wise', icon: 'wise', reversible: false },
   { name: 'Zeam', icon: 'zeam', reversible: false },
   { name: 'Zelle', icon: 'zelle', reversible: false },
+  { name: 'ZEN Buddies', icon: 'zen', reversible: false },
 ];
 
 export const swapMethods: PaymentMethod[] = [
