@@ -19,16 +19,15 @@ import {
   GridPagination,
   type GridPaginationModel,
   type GridColDef,
-  type GridValidRowModel,
   type GridSlots,
   type GridSortModel,
   type GridRenderCellParams,
-  type GridRowIdGetter,
 } from '@mui/x-data-grid';
 import currencyDict from '../../utils/currencies';
 import { type PublicOrder } from '../../models';
 import { filterOrders, hexToRgb, statusBadgeColor, pn, amountToString } from '../../utils';
 import BookControl from './BookControl';
+import { orderRowId } from './orderRowId';
 
 import { FlagWithProps } from '../Icons';
 import { PaymentStringAsIcons } from '../PaymentMethods';
@@ -42,7 +41,7 @@ import RelayStatusChip from '../RelayStatusChip';
 import headerStyleFix from '../DataGrid/HeaderFix';
 import thirdParties from '../../../static/thirdparties.json';
 
-const ClickThroughDataGrid = styled(DataGrid)({
+const ClickThroughDataGrid = styled(DataGrid<PublicOrder>)({
   '& .MuiDataGrid-overlayWrapperInner': {
     pointerEvents: 'none',
   },
@@ -846,7 +845,7 @@ const BookTable = ({
   }, [fav.mode]);
 
   const filteredColumns = function (maxWidth: number): {
-    columns: Array<GridColDef<GridValidRowModel>>;
+    columns: Array<GridColDef<PublicOrder>>;
     width: number;
     visibleColumnKeys: Set<string>;
   } {
@@ -880,7 +879,7 @@ const BookTable = ({
         return first[1] - second[1];
       })
       .map(function (item) {
-        return item[0] as GridColDef<GridValidRowModel>;
+        return item[0] as GridColDef<PublicOrder>;
       });
 
     return { columns, width: maxWidth, visibleColumnKeys };
@@ -990,6 +989,28 @@ const BookTable = ({
       : orders;
   }, [showControls, orders, fav, paymentMethods]);
 
+  const orderGrid = (
+    <ClickThroughDataGrid
+      sx={headerStyleFix}
+      localeText={localeText}
+      rows={filteredOrders.filter((o): o is PublicOrder => o != null)}
+      getRowId={orderRowId}
+      rowHeight={fullscreen ? 3.714 * theme.typography.fontSize : undefined}
+      columnHeaderHeight={fullscreen ? 3.25 * theme.typography.fontSize : undefined}
+      loading={federation.loading}
+      columns={columns}
+      hideFooter={!showFooter}
+      slots={gridComponents}
+      paginationModel={paginationModel}
+      pageSizeOptions={width < 22 ? [] : [0, defaultPageSize, defaultPageSize * 2, 50, 100]}
+      onPaginationModelChange={(newPaginationModel) => {
+        setPaginationModel(newPaginationModel);
+      }}
+      sortModel={sortModel}
+      onSortModelChange={setSortModel}
+    />
+  );
+
   if (!fullscreen) {
     return (
       <Paper
@@ -1021,26 +1042,7 @@ const BookTable = ({
             setPaymentMethods={setPaymentMethods}
           />
         )}
-        <ClickThroughDataGrid
-          sx={headerStyleFix}
-          localeText={localeText}
-          rows={filteredOrders.filter((o): o is PublicOrder => o != null)}
-          getRowId={
-            ((params: PublicOrder) =>
-              `${String(params.coordinatorShortAlias)}/${params.id}`) as GridRowIdGetter<GridValidRowModel>
-          }
-          loading={federation.loading}
-          columns={columns}
-          hideFooter={!showFooter}
-          slots={gridComponents}
-          paginationModel={paginationModel}
-          pageSizeOptions={width < 22 ? [] : [0, defaultPageSize, defaultPageSize * 2, 50, 100]}
-          onPaginationModelChange={(newPaginationModel) => {
-            setPaginationModel(newPaginationModel);
-          }}
-          sortModel={sortModel}
-          onSortModelChange={setSortModel}
-        />
+        {orderGrid}
       </Paper>
     );
   } else {
@@ -1062,24 +1064,7 @@ const BookTable = ({
               setPaymentMethods={setPaymentMethods}
             />
           )}
-          <ClickThroughDataGrid
-            sx={headerStyleFix}
-            localeText={localeText}
-            rowHeight={3.714 * theme.typography.fontSize}
-            columnHeaderHeight={3.25 * theme.typography.fontSize}
-            rows={filteredOrders.filter((o): o is PublicOrder => o != null)}
-            loading={federation.loading}
-            columns={columns}
-            hideFooter={!showFooter}
-            slots={gridComponents}
-            paginationModel={paginationModel}
-            pageSizeOptions={width < 22 ? [] : [0, defaultPageSize, defaultPageSize * 2, 50, 100]}
-            onPaginationModelChange={(newPaginationModel) => {
-              setPaginationModel(newPaginationModel);
-            }}
-            sortModel={sortModel}
-            onSortModelChange={setSortModel}
-          />
+          {orderGrid}
         </Paper>
       </Dialog>
     );
