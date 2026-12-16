@@ -50,6 +50,7 @@ import { sha256 } from 'js-sha256';
 import AddNewPaymentMethodDialog from '../Dialogs/AddNewPaymentMethodDialog';
 
 interface MakerFormProps {
+  amountRangeState?: [boolean, (enabled: boolean) => void];
   disableRequest?: boolean;
   collapseAll?: boolean;
   onSubmit?: () => void;
@@ -58,6 +59,7 @@ interface MakerFormProps {
 }
 
 const MakerForm = ({
+  amountRangeState,
   disableRequest = false,
   collapseAll = false,
   onSubmit = () => {},
@@ -87,7 +89,8 @@ const MakerForm = ({
   const [openWorldmap, setOpenWorldmap] = useState<boolean>(false);
   const [submittingRequest, setSubmittingRequest] = useState<boolean>(false);
   const [changingRobot, setChangingRobot] = useState<boolean>(false);
-  const [amountRangeEnabled, setAmountRangeEnabled] = useState<boolean>(true);
+  const localAmountRangeState = useState(true);
+  const [amountRangeEnabled, setAmountRangeEnabled] = amountRangeState ?? localAmountRangeState;
   const [hasRangeError, setHasRangeError] = useState<boolean>(false);
   const [openPublicDuration, setOpenPublicDuration] = useState<boolean>(false);
   const [openEscrowTimer, setOpenEscrowTimer] = useState<boolean>(false);
