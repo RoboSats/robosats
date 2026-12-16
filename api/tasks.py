@@ -36,6 +36,7 @@ def users_cleansing():
                 or user.robot.claimed_rewards > 0
                 or user.robot.telegram_enabled is True
                 or user.robot.webhook_enabled is True
+                or user.robot.nostr_forward_enabled is True
             ):
                 continue
             if not user.robot.total_contracts == 0:
@@ -91,6 +92,22 @@ def follow_send_payment(hash):
     lnpayment = LNPayment.objects.get(payment_hash=hash)
     lnpayment.last_routing_time = timezone.now()
     lnpayment.save(update_fields=["last_routing_time"])
+
+    # Checked against the lightning node before every attempt; a payout that fails it
+    # is held (and retried in an hour) until the coordinator looks at it.
+    from api.logics import payout_problem
+
+    problem = payout_problem(lnpayment)
+    if problem:
+        print(f"PAYOUT HELD {hash}: {problem}", flush=True)
+        from api.models import Order
+
+        order = Order.objects.filter(payout=lnpayment).first()
+        if order and "PAYOUT HELD" not in (order.logs or ""):
+            order.log(f"PAYOUT HELD: {problem}", level="WARN")
+        lnpayment.last_routing_time = timezone.now() + timedelta(hours=1)
+        lnpayment.save(update_fields=["last_routing_time"])
+        return
 
     # Default is 0ppm. Set by the user over API. Client's default is 1000 ppm.
     fee_limit_sat = int(
@@ -440,6 +457,26 @@ def nostr_send_notification_event(robot_id=None, order_id=None, text=None):
 
         nostr = Nostr()
         async_to_sync(nostr.send_notification_event)(robot, order, text)
+
+    return
+
+
+@shared_task(
+    name="nostr_send_forward_notification_event", ignore_result=True, time_limit=120
+)
+def nostr_send_forward_notification_event(robot_id=None, order_id=None, text=None):
+    if robot_id and order_id:
+        from api.models import Order, Robot
+        from api.nostr import Nostr
+
+        robot = Robot.objects.filter(id=robot_id).first()
+        order = Order.objects.filter(id=order_id).first()
+
+        if not robot or not order:
+            return
+
+        nostr = Nostr()
+        async_to_sync(nostr.send_forward_notification_event)(robot, order, text)
 
     return
 

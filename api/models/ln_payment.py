@@ -91,13 +91,12 @@ class LNPayment(models.Model):
             MaxValueValidator(100_000),
         ],
     )
-    # Routing budget in Sats. Only for reporting summaries.
     routing_budget_sats = models.DecimalField(
-        max_digits=10, decimal_places=3, default=0, null=False, blank=False
+        max_digits=12, decimal_places=3, default=0, null=False, blank=False
     )
     # Fee in sats with mSats decimals fee_msat
     fee = models.DecimalField(
-        max_digits=10, decimal_places=3, default=0, null=False, blank=False
+        max_digits=12, decimal_places=3, default=0, null=False, blank=False
     )
     created_at = models.DateTimeField()
     expires_at = models.DateTimeField()
@@ -108,6 +107,9 @@ class LNPayment(models.Model):
     routing_attempts = models.PositiveSmallIntegerField(null=False, default=0)
     last_routing_time = models.DateTimeField(null=True, default=None, blank=True)
     in_flight = models.BooleanField(default=False, null=False, blank=False)
+    # When a slashed bond's reward was credited. Set once, by a conditional update,
+    # so a bond is never rewarded twice (see Logics.add_slashed_rewards).
+    rewarded_at = models.DateTimeField(null=True, default=None, blank=True)
     # involved parties
     sender = models.ForeignKey(
         User, related_name="sender", on_delete=models.SET_NULL, null=True, default=None

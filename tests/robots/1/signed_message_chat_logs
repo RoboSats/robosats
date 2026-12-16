@@ -1,0 +1,26 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+- - attached chat log item
+{
+  "statement": "simplex: https://simplex.example/link \n\n My statement about the dispute.",
+  "messages": [
+    {
+      "index": 1,
+      "encryptedMessage": "-----BEGIN PGP MESSAGE-----\nqABCbase64==\n-----END PGP MESSAGE-----",
+      "plainTextMessage": "check the proof",
+      "validSignature": true,
+      "userNick": "peerNick",
+      "time": "2026-11-29 00:00:00"
+    }
+  ]
+}
+- -- end of log
+
+-----BEGIN PGP SIGNATURE-----
+
+wnUEARYKACcFgmsMJKQJkByNwMfQ+U5vFiEE3n7jKEKRMVGqw64YHI3Ax9D5
+Tm8AABPIAQCVbgnei5IzxuNlie0TGN0HXGC42lXxLci7Wq1f25kzcQEA/KU0
+E7lnAa3Z0swIYuWo6cScJZiNIRAbitrqExcaggU=
+=sZ1C
+-----END PGP SIGNATURE-----

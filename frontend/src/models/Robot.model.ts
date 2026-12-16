@@ -1,4 +1,5 @@
 import { apiClient, type Auth } from '../services/api';
+import { reviewActionContent, signAction, timedActionContent } from '../utils/actionSignature';
 import type Federation from './Federation.model';
 
 interface RobotApiResponse {
@@ -19,6 +20,9 @@ interface RobotApiResponse {
   webhook_url?: string;
   webhook_enabled?: boolean;
   webhook_api_key?: string;
+  nostr_forward_pubkey?: string | null;
+  nostr_forward_relay?: string | null;
+  nostr_forward_enabled?: boolean;
 }
 
 interface RewardApiResponse {
@@ -27,9 +31,15 @@ interface RewardApiResponse {
 }
 
 interface WebhookApiResponse {
-  webhook_url?: string;
-  webhook_enabled?: boolean;
-  webhook_api_key?: string;
+  webhook_url: string | null;
+  webhook_enabled: boolean;
+  webhook_api_key: string | null;
+}
+
+interface NostrForwardSettings {
+  nostr_forward_pubkey: string | null;
+  nostr_forward_relay: string | null;
+  nostr_forward_enabled: boolean;
 }
 
 interface ReviewApiResponse {
@@ -59,12 +69,14 @@ class Robot {
   public bitsEntropy?: number;
   public shannonEntropy?: number;
   public tokenSHA256: string = '';
-  public tokenSHA256Hex: string = '';
   public hasEnoughEntropy: boolean = false;
 
   public webhookUrl: string = '';
   public webhookEnabled: boolean = false;
   public webhookApiKey: string = '';
+  public nostrForwardPubkey: string = '';
+  public nostrForwardRelay: string = '';
+  public nostrForwardEnabled: boolean = false;
 
   update = (attributes: object): void => {
     Object.assign(this, attributes);
@@ -137,6 +149,9 @@ class Robot {
           webhookUrl: data.webhook_url ?? '',
           webhookEnabled: data.webhook_enabled ?? false,
           webhookApiKey: data.webhook_api_key ?? '',
+          nostrForwardPubkey: data.nostr_forward_pubkey ?? '',
+          nostrForwardRelay: data.nostr_forward_relay ?? '',
+          nostrForwardEnabled: data.nostr_forward_enabled ?? false,
         });
       })
       .catch((e) => {
@@ -180,8 +195,18 @@ class Robot {
 
     const coordinator = federation.getCoordinator(this.shortAlias);
     if (!coordinator || !coordinator.url) return;
+    const signature = await signAction(
+      timedActionContent('stealth', this.shortAlias),
+      this.encPrivKey,
+      this.token,
+    );
     await apiClient
-      .post(coordinator.url, '/api/stealth/', { wantsStealth }, { tokenSHA256: this.tokenSHA256 })
+      .post(
+        coordinator.url,
+        '/api/stealth/',
+        { wantsStealth, signature },
+        { tokenSHA256: this.tokenSHA256 },
+      )
       .catch((e) => {
         console.log(e);
       });
@@ -196,26 +221,87 @@ class Robot {
       webhook_enabled?: boolean;
       webhook_api_key?: string;
     },
-  ): Promise<void> => {
-    if (!federation) return;
-
+  ): Promise<boolean> => {
     const coordinator = federation.getCoordinator(this.shortAlias);
-    if (!coordinator || !coordinator.url) return;
-    await apiClient
-      .put(coordinator.url, '/api/robot/', settings, { tokenSHA256: this.tokenSHA256 })
-      .then((raw) => {
-        const data = raw as WebhookApiResponse | undefined;
-        if (data) {
-          this.update({
-            webhookUrl: data.webhook_url ?? this.webhookUrl,
-            webhookEnabled: data.webhook_enabled ?? this.webhookEnabled,
-            webhookApiKey: data.webhook_api_key ?? this.webhookApiKey,
-          });
-        }
-      })
-      .catch((e) => {
-        console.log(e);
+    if (!coordinator || !coordinator.url) return false;
+
+    try {
+      const signature = await signAction(
+        timedActionContent('robot', this.shortAlias),
+        this.encPrivKey,
+        this.token,
+      );
+      const raw = await apiClient.put(
+        coordinator.url,
+        '/api/robot/',
+        { ...settings, signature },
+        {
+          tokenSHA256: this.tokenSHA256,
+        },
+      );
+      const data = raw as Partial<WebhookApiResponse> | undefined;
+      if (
+        !data ||
+        (typeof data.webhook_url !== 'string' && data.webhook_url !== null) ||
+        typeof data.webhook_enabled !== 'boolean' ||
+        (typeof data.webhook_api_key !== 'string' && data.webhook_api_key !== null)
+      ) {
+        return false;
+      }
+
+      this.update({
+        webhookUrl: data.webhook_url ?? '',
+        webhookEnabled: data.webhook_enabled,
+        webhookApiKey: data.webhook_api_key ?? '',
       });
+      return true;
+    } catch (e) {
+      console.log(e);
+      return false;
+    }
+  };
+
+  saveNostrForward = async (
+    federation: Federation,
+    settings: NostrForwardSettings,
+  ): Promise<boolean> => {
+    const coordinator = federation.getCoordinator(this.shortAlias);
+    if (!coordinator || !coordinator.url) return false;
+
+    try {
+      const signature = await signAction(
+        timedActionContent('robot', this.shortAlias),
+        this.encPrivKey,
+        this.token,
+      );
+      const raw = await apiClient.put(
+        coordinator.url,
+        '/api/robot/',
+        { ...settings, signature },
+        {
+          tokenSHA256: this.tokenSHA256,
+        },
+      );
+      const data = raw as Partial<NostrForwardSettings> | undefined;
+      if (
+        !data ||
+        (typeof data.nostr_forward_pubkey !== 'string' && data.nostr_forward_pubkey !== null) ||
+        (typeof data.nostr_forward_relay !== 'string' && data.nostr_forward_relay !== null) ||
+        typeof data.nostr_forward_enabled !== 'boolean'
+      ) {
+        return false;
+      }
+
+      this.update({
+        nostrForwardPubkey: data.nostr_forward_pubkey ?? '',
+        nostrForwardRelay: data.nostr_forward_relay ?? '',
+        nostrForwardEnabled: data.nostr_forward_enabled,
+      });
+      return true;
+    } catch (e) {
+      console.log(e);
+      return false;
+    }
   };
 
   loadReviewToken = (
@@ -226,23 +312,29 @@ class Robot {
 
     const coordinator = federation.getCoordinator(this.shortAlias);
     if (!coordinator || !coordinator.url) return;
-    const body = {
-      pubkey: this.nostrPubKey,
-    };
 
-    apiClient
-      .post(coordinator.url, '/api/review/', body, {
-        tokenSHA256: this.tokenSHA256,
-      })
-      .then((raw) => {
-        const data = raw as ReviewApiResponse | undefined;
-        if (data?.token) {
-          onDataLoad(data.token);
-        }
-      })
-      .catch((e) => {
-        console.log(e);
-      });
+    void signAction(reviewActionContent(this.nostrPubKey ?? ''), this.encPrivKey, this.token).then(
+      (signature) => {
+        apiClient
+          .post(
+            coordinator.url,
+            '/api/review/',
+            { pubkey: this.nostrPubKey, signature },
+            {
+              tokenSHA256: this.tokenSHA256,
+            },
+          )
+          .then((raw) => {
+            const data = raw as ReviewApiResponse | undefined;
+            if (data?.token) {
+              onDataLoad(data.token);
+            }
+          })
+          .catch((e) => {
+            console.log(e);
+          });
+      },
+    );
   };
 }
 
