@@ -19,6 +19,10 @@ admin.site.unregister(User)
 admin.site.unregister(TokenProxy)
 
 
+def credit_rewards(robot, sats):
+    Robot.objects.filter(pk=robot.pk).update(earned_rewards=F("earned_rewards") + sats)
+
+
 class RobotInline(admin.StackedInline):
     model = Robot
     can_delete = False
@@ -216,8 +220,7 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 else:
                     trade_sats = order.trade_escrow.num_satoshis
 
-                order.maker.robot.earned_rewards = own_bond_sats + trade_sats
-                order.maker.robot.save(update_fields=["earned_rewards"])
+                credit_rewards(order.maker.robot, own_bond_sats + trade_sats)
                 order.update_status(Order.Status.TLD)
 
                 self.message_user(
@@ -254,8 +257,7 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 else:
                     trade_sats = order.trade_escrow.num_satoshis
 
-                order.taker.robot.earned_rewards = own_bond_sats + trade_sats
-                order.taker.robot.save(update_fields=["earned_rewards"])
+                credit_rewards(order.taker.robot, own_bond_sats + trade_sats)
 
                 order.update_status(Order.Status.MLD)
 
@@ -321,10 +323,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
-                order.maker.robot.earned_rewards = order.maker_bond.num_satoshis
-                order.maker.robot.save(update_fields=["earned_rewards"])
-                order.taker.robot.earned_rewards = order.taker_bond.num_satoshis
-                order.taker.robot.save(update_fields=["earned_rewards"])
+                credit_rewards(order.maker.robot, order.maker_bond.num_satoshis)
+                credit_rewards(order.taker.robot, order.taker_bond.num_satoshis)
 
                 # Dispute timeouts cancel the onchain payout (order_expires ->
                 # cancel_onchain_payment). The stored address was validated
