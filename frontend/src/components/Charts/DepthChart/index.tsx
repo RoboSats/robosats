@@ -26,6 +26,7 @@ import { type PublicOrder } from '../../../models';
 import { matchMedian } from '../../../utils';
 import currencyDict from '../../../utils/currencies';
 import getNivoScheme from '../NivoScheme';
+import { priceAxis } from './priceAxis';
 import OrderTooltip from '../helpers/OrderTooltip';
 import { type UseAppStoreType, AppContext } from '../../../contexts/AppContext';
 import {
@@ -107,14 +108,10 @@ const DepthChart: React.FC<DepthChartProps> = ({
     if (xType === 'base_price') {
       const prices: number[] = enrichedOrders.map((order) => order?.base_price ?? 0);
 
-      const medianValue = ~~matchMedian(prices);
-      const maxValue = prices.sort((a, b) => b - a).slice(0, 1)[0] ?? 0;
-      const maxRange = maxValue - medianValue;
-      const rangeSteps = maxRange / 10;
-
-      setCenter(medianValue);
-      setXRange(maxRange);
-      setRangeSteps(rangeSteps);
+      const { center, range } = priceAxis(prices);
+      setCenter(center);
+      setXRange(range);
+      setRangeSteps(range / 10);
     } else {
       if (federation.exchange.info?.last_day_nonkyc_btc_premium === undefined) {
         const premiums: number[] = enrichedOrders.map((order) => parseFloat(order?.premium ?? '0'));
