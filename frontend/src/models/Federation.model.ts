@@ -525,13 +525,18 @@ export class Federation {
   };
 
   loadBookNostr = (robosatsOnly: boolean): void => {
+    // `d` tags of the pending orders each relay has delivered since it opened
+    const ordersByRelay = new Map<string, Set<string>>();
+
     this.roboPool.subscribeBook(robosatsOnly, {
-      onevent: (event) => {
+      onevent: (event, relay) => {
         const { dTag, publicOrder, network } = eventToPublicOrder(event);
         if (publicOrder && network == this.network) {
           this.book[dTag] = publicOrder;
+          ordersByRelay.set(relay, (ordersByRelay.get(relay) ?? new Set()).add(dTag));
         } else {
           this.book[dTag] = undefined;
+          ordersByRelay.forEach((orders) => orders.delete(dTag));
         }
       },
       oneose: () => {
@@ -539,8 +544,18 @@ export class Federation {
         this.updateExchange();
         this.triggerHook('onFederationUpdate');
       },
-      onresubscribe: () => {
-        this.book = {};
+      onresubscribe: (connectedRelays) => {
+        // The closing event of an order may have been missed while its relay was down, so
+        // only keep the orders of relays that stayed connected. The others replay theirs.
+        ordersByRelay.forEach((_orders, relay) => {
+          if (!connectedRelays.includes(relay)) ordersByRelay.delete(relay);
+        });
+        const relayOrders = Array.from(ordersByRelay.values());
+        this.book = Object.fromEntries(
+          Object.entries(this.book).filter(([dTag]) =>
+            relayOrders.some((orders) => orders.has(dTag)),
+          ),
+        );
       },
     });
   };

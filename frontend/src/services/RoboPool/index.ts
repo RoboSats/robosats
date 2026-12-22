@@ -18,7 +18,13 @@ export function setFederationPubkeys(pubkeys: string[]): void {
 interface RoboPoolEvents {
   onevent: (event: Event) => void;
   oneose: () => void;
-  onresubscribe?: () => void;
+}
+
+interface RoboPoolBookEvents {
+  onevent: (event: Event, relay: string) => void;
+  oneose: () => void;
+  /** A relay just opened and will replay its orders. `connectedRelays` are the other open ones. */
+  onresubscribe?: (connectedRelays: string[]) => void;
 }
 
 interface NotificationSubscriptionOptions {
@@ -41,7 +47,7 @@ interface NotificationSubscriptionState {
 
 interface BookSubscriptionState {
   robosatsOnly: boolean;
-  events: RoboPoolEvents;
+  events: RoboPoolBookEvents;
   handler: (url: string, event: MessageEvent) => void;
 }
 
@@ -396,7 +402,10 @@ class RoboPool {
   private resubscribeAll = (url: string): void => {
     if (this.bookSubscription) {
       this.ensureMessageHandler(this.bookSubscription.handler);
-      this.bookSubscription.events.onresubscribe?.();
+      const connectedRelays = Object.keys(this.webSockets).filter(
+        (relay) => relay !== url && this.webSockets[relay]?.getReadyState() === WebsocketState.OPEN,
+      );
+      this.bookSubscription.events.onresubscribe?.(connectedRelays);
       this.buildBookRequest(this.bookSubscription.robosatsOnly).forEach((request) =>
         this.sendToSocket(url, request),
       );
@@ -471,13 +480,13 @@ class RoboPool {
     });
   };
 
-  subscribeBook = (robosatsOnly: boolean, events: RoboPoolEvents): void => {
+  subscribeBook = (robosatsOnly: boolean, events: RoboPoolBookEvents): void => {
     if (this.bookSubscription) this.removeMessageHandler(this.bookSubscription.handler);
 
     const subscribeBook = 'subscribeBook';
     const subscribeBookClosed = 'subscribeBookClosed';
 
-    const handler = (_url: string, messageEvent: MessageEvent): void => {
+    const handler = (url: string, messageEvent: MessageEvent): void => {
       const jsonMessage = JSON.parse(messageEvent.data);
 
       if (subscribeBook !== jsonMessage[1] && subscribeBookClosed !== jsonMessage[1]) return;
@@ -485,7 +494,7 @@ class RoboPool {
       if (jsonMessage[0] === 'EVENT') {
         const event: Event = jsonMessage[2];
         const network = event.tags.find((e) => e[0] === 'network');
-        if (network?.[1] === this.network) events.onevent(jsonMessage[2]);
+        if (network?.[1] === this.network) events.onevent(jsonMessage[2], url);
       } else if (jsonMessage[0] === 'EOSE' && jsonMessage[1] === subscribeBook) {
         events.oneose();
       }
