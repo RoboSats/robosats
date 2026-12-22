@@ -17,7 +17,7 @@ export interface WebsocketConnection {
 }
 
 export interface WebsocketClient {
-  open: (url: string) => Promise<WebsocketConnection>;
+  open: (url: string, signal?: AbortSignal) => Promise<WebsocketConnection>;
 }
 
 export const websocketClient: WebsocketClient = {

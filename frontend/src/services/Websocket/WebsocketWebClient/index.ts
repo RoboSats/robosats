@@ -43,11 +43,24 @@ class WebsocketConnectionWeb implements WebsocketConnection {
 }
 
 class WebsocketWebClient implements WebsocketClient {
-  public open: (path: string) => Promise<WebsocketConnection> = async (path) => {
+  public open: (path: string, signal?: AbortSignal) => Promise<WebsocketConnection> = async (
+    path,
+    signal,
+  ) => {
     return await new Promise<WebsocketConnection>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new Error('Websocket connection aborted.'));
+        return;
+      }
       try {
         const connection = new WebsocketConnectionWeb(path);
+        const abort = (): void => {
+          connection.close();
+          reject(new Error('Websocket connection aborted.'));
+        };
+        signal?.addEventListener('abort', abort);
         connection.rws.addEventListener('open', () => {
+          signal?.removeEventListener('abort', abort);
           resolve(connection);
         });
       } catch {

@@ -19,7 +19,8 @@ export interface WebsocketConnection {
 }
 
 export interface WebsocketClient {
-  open: (path: string) => Promise<WebsocketConnection>;
+  /** Aborting `signal` gives up on a connection that has not opened yet. */
+  open: (path: string, signal?: AbortSignal) => Promise<WebsocketConnection>;
 }
 
 function getWebsocketClient(): WebsocketClient {
