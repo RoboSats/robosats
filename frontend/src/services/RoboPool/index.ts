@@ -47,6 +47,7 @@ interface BookSubscriptionState {
 
 interface RelayHealth {
   epoch: number;
+  opening?: AbortController;
   connectingSince?: number;
   downSince?: number;
   lastActivityAt?: number;
@@ -175,8 +176,10 @@ class RoboPool {
     const health = this.health(url);
     health.epoch += 1;
     const epoch = health.epoch;
+    const opening = new AbortController();
+    health.opening = opening;
 
-    void websocketClient.open(url).then(
+    void websocketClient.open(url, opening.signal).then(
       (connection) => {
         if (
           sockets !== this.webSockets ||
@@ -247,6 +250,7 @@ class RoboPool {
     const stale = this.webSockets[url];
     this.webSockets[url] = null;
     this.clearConnectionState(url);
+    this.relayHealth.get(url)?.opening?.abort();
     stale?.close();
     this.connectRelay(url);
   };
@@ -319,6 +323,7 @@ class RoboPool {
   private failoverRelay = (url: string, spare: string): void => {
     const stale = this.webSockets[url];
     delete this.webSockets[url];
+    this.relayHealth.get(url)?.opening?.abort();
     this.relayHealth.delete(url);
     this.relays = this.relays.filter((relay) => relay !== url);
     this.relays.push(spare);
@@ -377,6 +382,7 @@ class RoboPool {
     this.webSockets = {};
     this.bookSubscription = undefined;
     this.messageHandlers.splice(0, this.messageHandlers.length);
+    this.relayHealth.forEach(({ opening }) => opening?.abort());
     this.relayHealth.clear();
     this.spareQueue = [];
     this.hostRelay = undefined;
