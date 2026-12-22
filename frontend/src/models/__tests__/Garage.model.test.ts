@@ -402,6 +402,7 @@ it('ensureRobot creates a robot for a coordinator the slot has none for', async 
 
   expect(slot.robots['other']).toBe(created);
   expect(created?.token).toBe(slot.token);
+  expect(created?.tokenSHA256).toBe(slot.robots['test'].tokenSHA256);
   expect(created?.encPrivKey).toBe(slot.robots['test'].encPrivKey);
   expect(slot.robots['other'].shortAlias).toBe('other');
 });

@@ -297,6 +297,7 @@ class Slot {
       bitsEntropy: defaultRobot.bitsEntropy,
       shannonEntropy: defaultRobot.shannonEntropy,
       token: defaultRobot.token,
+      tokenSHA256: defaultRobot.tokenSHA256,
       pubKey: defaultRobot.pubKey,
       encPrivKey: defaultRobot.encPrivKey,
       nostrPubKey: defaultRobot.nostrPubKey,
