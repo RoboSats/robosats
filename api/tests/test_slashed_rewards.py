@@ -185,6 +185,7 @@ def _start_full_ln_patches(
         patch(f"{NOOP_NOSTR}.delay", return_value=None),
         patch(f"{NOOP_NOTIFY}.delay", return_value=None),
         patch(f"{NOOP_NOTIFY_MODEL}.delay", return_value=None),
+        patch("api.logics.time.sleep"),
     ]
     for p in patches:
         p.start()

@@ -38,6 +38,10 @@ class Command(BaseCommand):
             except Exception as e:
                 self.stderr.write(str(e))
             try:
+                self.finish_settled_escrows()
+            except Exception as e:
+                self.stderr.write(str(e))
+            try:
                 self.send_payments()
             except Exception as e:
                 self.stderr.write(str(e))
@@ -130,6 +134,25 @@ class Command(BaseCommand):
         if at_least_one_changed:
             self.stdout.write(str(timezone.now()))
             self.stdout.write(str(debug))
+
+    def finish_settled_escrows(self):
+        """
+        Finishes orders whose seller confirmed the fiat payment but the
+        node did not yet report the trade escrow as settled at that time.
+        """
+        queryset = Order.objects.filter(
+            status=Order.Status.FSE,
+            trade_escrow__status=LNPayment.Status.SETLED,
+        )
+
+        for order in queryset:
+            try:
+                if Logics.finish_seller_confirmation(order):
+                    self.stdout.write(
+                        f"Order {order.id}: trade escrow settled, bonds returned and buyer payout started"
+                    )
+            except Exception as e:
+                self.stderr.write(str(e))
 
     def send_payments(self):
         """

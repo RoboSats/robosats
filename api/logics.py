@@ -1,4 +1,5 @@
 import math
+import time
 from datetime import timedelta
 
 from decouple import config, Csv
@@ -40,6 +41,9 @@ MAX_MINING_NETWORK_SPEEDUP_EXPECTED = float(
 )
 
 GEOBLOCKED_COUNTRIES = config("GEOBLOCKED_COUNTRIES", cast=Csv(), default="")
+
+HTLC_SETTLED_CHECK_ATTEMPTS = 30
+HTLC_SETTLED_CHECK_INTERVAL = 0.2
 
 
 def payout_problem(lnpayment):
@@ -1715,26 +1719,55 @@ class Logics:
                     return False, new_error(1028)
 
                 # !!! KEY LINE - SETTLES THE TRADE ESCROW !!!
-                if cls.settle_escrow(order):
-                    order.trade_escrow.status = LNPayment.Status.SETLED
-                    order.trade_escrow.save(update_fields=["status"])
+                if order.trade_escrow.status != LNPayment.Status.SETLED:
+                    if cls.settle_escrow(order):
+                        order.trade_escrow.status = LNPayment.Status.SETLED
+                        order.trade_escrow.save(update_fields=["status"])
 
-                # Double check the escrow is settled.
-                if LNNode.double_check_htlc_is_settled(order.trade_escrow.payment_hash):
-                    # RETURN THE BONDS
-                    cls.return_bond(order.taker_bond)
-                    cls.return_bond(order.maker_bond)
-                    order.log("Taker bond was **unlocked**")
-                    order.log("Maker bond was **unlocked**")
-                    # !!! KEY LINE - PAYS THE BUYER INVOICE !!!
-                    cls.pay_buyer(order)
-
+                if cls.wait_htlc_settled(order.trade_escrow.payment_hash):
+                    cls.finish_seller_confirmation(order)
                     return True, None
 
         else:
             return False, new_error(1029)
 
         return True, None
+
+    @classmethod
+    def wait_htlc_settled(cls, payment_hash):
+        """Polls the node until it reports the hold invoice as settled.
+        Returns False if it is still not settled after the last attempt."""
+        for attempt in range(HTLC_SETTLED_CHECK_ATTEMPTS):
+            if LNNode.double_check_htlc_is_settled(payment_hash):
+                return True
+            if attempt + 1 < HTLC_SETTLED_CHECK_ATTEMPTS:
+                time.sleep(HTLC_SETTLED_CHECK_INTERVAL)
+        return False
+
+    @classmethod
+    def finish_seller_confirmation(cls, order):
+        """Returns the bonds and pays the buyer of an FSE order whose trade escrow
+        is settled in the database and in the node. Safe to call more than once."""
+        with transaction.atomic():
+            locked = Order.objects.select_for_update().get(pk=order.pk)
+            escrow = locked.trade_escrow
+            if locked.status != Order.Status.FSE:
+                return False
+            if escrow is None or escrow.status != LNPayment.Status.SETLED:
+                return False
+            if not LNNode.double_check_htlc_is_settled(escrow.payment_hash):
+                return False
+
+            # RETURN THE BONDS
+            cls.return_bond(locked.taker_bond)
+            cls.return_bond(locked.maker_bond)
+            locked.log("Taker bond was **unlocked**")
+            locked.log("Maker bond was **unlocked**")
+            # !!! KEY LINE - PAYS THE BUYER INVOICE !!!
+            cls.pay_buyer(locked)
+
+        order.refresh_from_db()
+        return True
 
     @classmethod
     def undo_confirm_fiat_sent(cls, order, user):
@@ -1745,6 +1778,8 @@ class Logics:
             return False, new_error(1030)
 
         if order.status != Order.Status.FSE:
+            return False, new_error(1031)
+        if order.trade_escrow.status == LNPayment.Status.SETLED:
             return False, new_error(1031)
         order.update_status(Order.Status.CHA)
         order.is_fiat_sent = False
@@ -1814,7 +1849,7 @@ class Logics:
         ):
             return f"reward {reward} is larger than the smaller bond"
         try:
-            if not LNNode.double_check_htlc_is_settled(slashed_bond.payment_hash):
+            if not cls.wait_htlc_settled(slashed_bond.payment_hash):
                 return "the lightning node does not show the slashed bond as settled"
         except Exception as e:
             return f"could not check the slashed bond in the lightning node ({e})"

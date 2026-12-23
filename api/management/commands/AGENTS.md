@@ -26,6 +26,12 @@ these `hasattr()` checks is treated as an orphan and force-cancelled immediately
 it to CLTV expiry risks channel force-closure. On `CANCEL` status, the same `hasattr()`
 dispatch calls `Logics.order_expires`/`Logics.take_order_expires` instead.
 
+`finish_settled_escrows()` runs between the two: orders in `FSE` whose `trade_escrow` is
+already `SETLED` in the database (the seller confirmed, but the node had not yet reported
+the escrow `SETTLED`, see `confirm_fiat` in `api/AGENTS.md`) are passed to
+`Logics.finish_seller_confirmation`, which returns the bonds and pays the buyer once the
+node reports `SETTLED`.
+
 `send_payments()` also drives **retries and broadcast**: `send_ln_payments()` re-dispatches
 the Celery task `follow_send_payment` for LN payouts stuck `in_flight` >3 min, newly
 `FLIGHT`, or `FAILRO` retries older than env `RETRY_TIME` minutes (attempts capped at 2).

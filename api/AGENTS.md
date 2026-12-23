@@ -147,7 +147,20 @@ and `api/models/AGENTS.md`'s **Trade economics**).
   `cancel_bond()` — escrow/bond outcome primitives (mostly bare functions, no `cls`/`self`)
 - `pay_buyer(order)` — flips payout to `FLIGHT` (LN) or `QUEUE` (swap); send happens in
   `follow_invoices.py`
-- `confirm_fiat()` / `undo_confirm_fiat_sent()` — fiat-sent state, drives escrow settlement
+- `confirm_fiat()` / `undo_confirm_fiat_sent()` — fiat-sent state, drives escrow settlement.
+  After `settle_escrow`, `wait_htlc_settled` polls `double_check_htlc_is_settled`
+  (`HTLC_SETTLED_CHECK_ATTEMPTS` × `HTLC_SETTLED_CHECK_INTERVAL`, about 6 s) because
+  since LND v0.22 `SettleInvoice` returns while the invoice is `PENDING_SETTLE` (reported
+  as `ACCEPTED` unless `invoices.usestatuspendingsettle` is set); it only reads `SETTLED`
+  once the HTLC is irrevocably settled with the peer. If the window passes, the order
+  stays in `FSE` with the escrow `SETLED` in the database; a repeated seller confirmation
+  does not call `SettleInvoice` again, and `follow_invoices.py`'s
+  `finish_settled_escrows()` finishes it when the node reports `SETTLED`. Both paths go
+  through `finish_seller_confirmation()`, which locks the order row and re-checks status,
+  so bonds are returned and the buyer paid once. The buyer cannot undo "fiat sent" once
+  the escrow is settled (error 1031). `reward_source_problem` uses the same
+  `wait_htlc_settled` for the slashed bond, which `add_slashed_rewards` checks right after
+  `settle_bond`
 - `cancel_order()` / `collaborative_cancel()` — branches per status; post-escrow
   collaborative cancel is **always free** (see Product intent — `oas_schemas.py`'s "future
   cost" text is stale)
