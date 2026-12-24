@@ -26,7 +26,8 @@ these `hasattr()` checks is treated as an orphan and force-cancelled immediately
 it to CLTV expiry risks channel force-closure. On `CANCEL` status, the same `hasattr()`
 dispatch calls `Logics.order_expires`/`Logics.take_order_expires` instead.
 
-`finish_settled_escrows()` runs between the two: orders in `FSE` whose `trade_escrow` is
+`finish_settled_escrows()` runs between the two: orders in `FSE` (or `CHA`, moved back by
+"undo fiat sent" after the escrow was settled) whose `trade_escrow` is
 already `SETLED` in the database (the seller confirmed, but the node had not yet reported
 the escrow `SETTLED`, see `confirm_fiat` in `api/AGENTS.md`) are passed to
 `Logics.finish_seller_confirmation`, which returns the bonds and pays the buyer once the
@@ -36,7 +37,8 @@ node reports `SETTLED`.
 the Celery task `follow_send_payment` for LN payouts stuck `in_flight` >3 min, newly
 `FLIGHT`, or `FAILRO` retries older than env `RETRY_TIME` minutes (attempts capped at 2).
 `send_onchain_payments()` calls `LNNode.pay_onchain` for any `QUEUE`d `OnchainPayment` once
-`trade_escrow` is confirmed `SETLED` and sufficient — see `api/lightning/AGENTS.md` for the
+`trade_escrow` is confirmed `SETLED` and sufficient, and `escrow_collection_problem` finds
+the node reporting it `SETTLED` (otherwise it is held and retried next loop) — see `api/lightning/AGENTS.md` for the
 swap flow this drives. `is_same_status` (the CANCEL/RETNED equivalence check — see
 `api/lightning/AGENTS.md`) has a **dead duplicate definition** inside this file: a
 module-level function (the one actually called) and an unbound `Command` method with an

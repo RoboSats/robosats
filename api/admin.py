@@ -9,7 +9,7 @@ from django_admin_relation_links import AdminChangeLinksMixin
 from rest_framework.authtoken.admin import TokenAdmin
 from rest_framework.authtoken.models import TokenProxy
 
-from api.logics import Logics
+from api.logics import Logics, escrow_collection_problem
 from api.models import Currency, LNPayment, MarketTick, OnchainPayment, Order, Robot
 from api.utils import render_order_logs
 from api.tasks import send_notification
@@ -196,6 +196,21 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                     messages.ERROR,
                 )
 
+    def escrow_not_collected(self, request, order):
+        """Refuses to resolve a dispute whose trade escrow the node does not
+        report as received: since LND v0.22 a settled escrow is pending until the
+        HTLC is irrevocably settled, and ends CANCELED if its collection fails.
+        Crediting or paying it out then would pay sats the coordinator never got."""
+        problem = escrow_collection_problem(order, wait=True)
+        if problem:
+            self.message_user(
+                request,
+                f"Order {order.id} dispute not solved: {problem}",
+                messages.ERROR,
+            )
+            return True
+        return False
+
     @admin.action(description="Solve dispute: maker wins")
     def maker_wins(self, request, queryset):
         """
@@ -207,6 +222,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
+                if self.escrow_not_collected(request, order):
+                    continue
                 own_bond_sats = order.maker_bond.num_satoshis
                 if Logics.is_buyer(order, order.maker):
                     if order.is_swap:
@@ -245,6 +262,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
+                if self.escrow_not_collected(request, order):
+                    continue
                 own_bond_sats = order.taker_bond.num_satoshis
                 if Logics.is_buyer(order, order.taker):
                     if order.is_swap:
@@ -283,6 +302,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
+                if self.escrow_not_collected(request, order):
+                    continue
                 Robot.objects.filter(pk=order.maker_bond.sender.robot.pk).update(
                     earned_rewards=F("earned_rewards") + order.maker_bond.num_satoshis
                 )
@@ -321,6 +342,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
+                if self.escrow_not_collected(request, order):
+                    continue
                 order.maker.robot.earned_rewards = order.maker_bond.num_satoshis
                 order.maker.robot.save(update_fields=["earned_rewards"])
                 order.taker.robot.earned_rewards = order.taker_bond.num_satoshis

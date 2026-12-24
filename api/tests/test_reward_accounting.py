@@ -248,7 +248,9 @@ class RewardAccountingTest(TestCase):
         order_admin = OrderAdmin(Order, admin.site)
 
         def pay(payment):
-            with patch.object(order_admin, "message_user"):
+            with patch.object(order_admin, "message_user"), patch(
+                "api.admin.escrow_collection_problem", return_value=None
+            ):
                 order_admin.return_everything(None, [order])
             return self._settle(payment, LNPayment.Status.SUCCED)
 

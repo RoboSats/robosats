@@ -22,6 +22,12 @@ Tests:
     8. The buyer cannot undo "fiat sent" once the escrow is settled.
     9. A slashed bond that the node reports SETTLED after a few lookups is
        accepted as a reward source.
+   10. follow_invoices also finishes a CHA order with a settled escrow (moved
+       back by "undo fiat sent" before undo was refused once settled).
+   11. Such a CHA order can't be collaboratively cancelled (its escrow can't
+       be returned).
+   12. The polling window follows HTLC_SETTLED_CHECK_ATTEMPTS /
+       HTLC_SETTLED_CHECK_INTERVAL.
 """
 
 import uuid
@@ -32,6 +38,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
+import api.logics
 from api.logics import HTLC_SETTLED_CHECK_ATTEMPTS, Logics
 from api.management.commands.follow_invoices import Command as FollowInvoices
 from api.models import LNPayment, Order
@@ -300,3 +307,70 @@ class ConfirmFiatSettleDelayTest(TestCase):
         self.assertIsNone(problem)
         self.assertEqual(mock_check.call_count, 3)
         self.assertEqual(mock_sleep.call_count, 2)
+
+    @patch(NOOP_NOTIFY_MODEL)
+    @patch(NOOP_NOTIFY)
+    @patch(f"{NOOP_LN}.cancel_return_hold_invoice", return_value=True)
+    @patch(f"{NOOP_LN}.double_check_htlc_is_settled")
+    @patch(f"{NOOP_LN}.settle_hold_invoice")
+    def test_follow_invoices_finishes_undone_cha_order(
+        self, mock_settle, mock_check, mock_cancel, mock_notify, _m
+    ):
+        # State left by "undo fiat sent" after the escrow was settled.
+        self.trade_escrow.status = LNPayment.Status.SETLED
+        self.trade_escrow.save(update_fields=["status"])
+        self.order.update_status(Order.Status.CHA)
+        self.order.is_fiat_sent = False
+        self.order.reverted_fiat_sent = True
+        self.order.save(update_fields=["is_fiat_sent", "reverted_fiat_sent"])
+        command = FollowInvoices()
+
+        mock_check.return_value = False
+        command.finish_settled_escrows()
+        self._refresh()
+        self.assertEqual(self.order.status, Order.Status.CHA)
+        self.assertEqual(self.payout.status, LNPayment.Status.VALIDI)
+
+        mock_check.return_value = True
+        command.finish_settled_escrows()
+        self._assert_finished()
+        mock_settle.assert_not_called()
+        self.assertEqual(mock_cancel.call_count, 2)
+        mock_notify.delay.assert_called_once_with(
+            order_id=self.order.id, message="trade_successful"
+        )
+
+    @patch(NOOP_NOTIFY_MODEL)
+    @patch(NOOP_NOTIFY)
+    @patch("api.logics.nostr_send_order_event")
+    @patch(f"{NOOP_LN}.cancel_return_hold_invoice", return_value=True)
+    def test_no_collaborative_cancel_with_settled_escrow(
+        self, mock_cancel, _nostr, _n, _m
+    ):
+        self.trade_escrow.status = LNPayment.Status.SETLED
+        self.trade_escrow.save(update_fields=["status"])
+        self.order.update_status(Order.Status.CHA)
+        self.order.maker_asked_cancel = True
+        self.order.save(update_fields=["maker_asked_cancel"])
+
+        valid, ctx = Logics.cancel_order(self.order, self.taker)
+
+        self.assertFalse(valid)
+        self.assertIn("bad_request", ctx)
+        self._refresh()
+        self.assertEqual(self.order.status, Order.Status.CHA)
+        self.assertEqual(self.trade_escrow.status, LNPayment.Status.SETLED)
+        self.assertEqual(self.maker_bond.status, LNPayment.Status.LOCKED)
+        mock_cancel.assert_not_called()
+
+    @patch(NOOP_SLEEP)
+    @patch(f"{NOOP_LN}.double_check_htlc_is_settled", return_value=False)
+    def test_wait_window_is_configurable(self, mock_check, mock_sleep):
+        with patch.object(api.logics, "HTLC_SETTLED_CHECK_ATTEMPTS", 4), patch.object(
+            api.logics, "HTLC_SETTLED_CHECK_INTERVAL", 1.5
+        ):
+            self.assertFalse(Logics.wait_htlc_settled(self.trade_escrow.payment_hash))
+
+        self.assertEqual(mock_check.call_count, 4)
+        self.assertEqual(mock_sleep.call_count, 3)
+        mock_sleep.assert_called_with(1.5)

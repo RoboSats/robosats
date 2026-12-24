@@ -149,24 +149,35 @@ and `api/models/AGENTS.md`'s **Trade economics**).
   `follow_invoices.py`
 - `confirm_fiat()` / `undo_confirm_fiat_sent()` — fiat-sent state, drives escrow settlement.
   After `settle_escrow`, `wait_htlc_settled` polls `double_check_htlc_is_settled`
-  (`HTLC_SETTLED_CHECK_ATTEMPTS` × `HTLC_SETTLED_CHECK_INTERVAL`, about 6 s) because
+  (env `HTLC_SETTLED_CHECK_ATTEMPTS` × `HTLC_SETTLED_CHECK_INTERVAL`, default 30 × 0.2 s,
+  about 6 s) because
   since LND v0.22 `SettleInvoice` returns while the invoice is `PENDING_SETTLE` (reported
   as `ACCEPTED` unless `invoices.usestatuspendingsettle` is set); it only reads `SETTLED`
   once the HTLC is irrevocably settled with the peer. If the window passes, the order
   stays in `FSE` with the escrow `SETLED` in the database; a repeated seller confirmation
   does not call `SettleInvoice` again, and `follow_invoices.py`'s
   `finish_settled_escrows()` finishes it when the node reports `SETTLED`. Both paths go
-  through `finish_seller_confirmation()`, which locks the order row and re-checks status,
+  through `finish_seller_confirmation()`, which locks the order row and re-checks status
+  (`FSE`, or `CHA` for an order "undo fiat sent" moved back after the escrow was settled),
   so bonds are returned and the buyer paid once. The buyer cannot undo "fiat sent" once
   the escrow is settled (error 1031). `reward_source_problem` uses the same
   `wait_htlc_settled` for the slashed bond, which `add_slashed_rewards` checks right after
-  `settle_bond`
+  `settle_bond`. A `SETLED` escrow is not proof the sats arrived: since LND v0.22 it ends
+  `CANCELED` if collection fails after the preimage was released.
+  `escrow_collection_problem(order, wait=False)` (module level) asks the node and is the
+  gate for buyer payouts (`payout_problem`), on-chain payouts (`send_onchain_payments`) and
+  the admin dispute actions
 - `cancel_order()` / `collaborative_cancel()` — branches per status; post-escrow
   collaborative cancel is **always free** (see Product intent — `oas_schemas.py`'s "future
-  cost" text is stale)
+  cost" text is stale). No collaborative cancel once the escrow is `SETLED` (it can't be
+  returned)
 - `open_dispute()` / `dispute_statement()` — dispute flow; every timeout-dispute settles
   escrow and both bonds to the coordinator immediately (full custody path, no auto-resolution;
-  char limits for statements: see Traps)
+  char limits for statements: see Traps). Runs under the order row lock. If the seller
+  already settled the escrow: when the node reports it `SETTLED` the trade is finished
+  instead (`finish_seller_confirmation`, returns 1013); otherwise the dispute opens, both
+  bonds are still settled (`settle_hold_for_dispute`, which treats "invoice already
+  settled" as settled) and the log records what the node reports for the escrow
 - `order_expires()` — general timeout handler, branches per status; CHA/FSE timeout
   **auto-opens a dispute** (see Product intent)
 - `calc_sats()` / `satoshis_now()` / `price_and_premium_now()` — fiat↔sats conversion
@@ -241,7 +252,9 @@ strfry relay (`STRFRY_HOST`/`STRFRY_PORT`) over plain `ws://`.
 ## Admin actions (`admin.py`) — move real funds, bypass `Logics`
 `OrderAdmin.actions`: `cancel_public_order`, `maker_wins`, `taker_wins`,
 `return_everything`, `successful_trade`, `compute_median_trade_time` — all credit
-`Robot.earned_rewards` directly, bypassing every `Logics` guard (dispute payout intent: see
+`Robot.earned_rewards` directly, bypassing every `Logics` guard except one: the four
+dispute actions refuse (message, no change) while `escrow_collection_problem(order,
+wait=True)` reports that the node does not show the trade escrow `SETTLED` (dispute payout intent: see
 Product intent). Field-level breakdown in `api/models/AGENTS.md`'s **Admin actions**.
 `TokenProxy` admin (`ETokenAdmin`) exposes robot DRF auth tokens in `list_display`.
 
