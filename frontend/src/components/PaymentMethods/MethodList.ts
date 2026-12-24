@@ -59,6 +59,7 @@ export const fiatMethods: PaymentMethod[] = [
   { name: 'Monero', icon: 'monero', reversible: false },
   { name: 'MTN Money', icon: 'mtn', reversible: false },
   { name: 'N26', icon: 'n26', reversible: false },
+  { name: 'Nano', icon: 'nano', reversible: false },
   { name: 'Nequi', icon: 'nequi', reversible: false },
   { name: 'Nomad', icon: 'nomad', reversible: false },
   { name: 'OVO', icon: 'ovo', reversible: false },
