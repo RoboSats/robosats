@@ -94,12 +94,16 @@ const DepthChart: React.FC<DepthChartProps> = ({
         return order;
       });
       setEnrichedOrders(enriched.filter((o): o is PublicOrder => o != null));
+    } else {
+      setEnrichedOrders([]);
     }
   }, [federationUpdatedAt, currencyCode, coordinatorFilter]);
 
   useEffect(() => {
     if (enrichedOrders.length > 0) {
       generateSeries();
+    } else {
+      setSeries([]);
     }
   }, [enrichedOrders, xRange]);
 
