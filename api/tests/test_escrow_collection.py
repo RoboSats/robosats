@@ -16,6 +16,11 @@ Tests:
        it does.
     3. The admin dispute actions refuse to credit or pay out a dispute whose
        escrow the node does not report SETTLED, and work once it does.
+    4. They also refuse while a bond is not SETTLED in the node (pending, or
+       CANCELED after RoboSats settled it).
+    5. "return what was collected" closes a dispute whose escrow or bond ended
+       CANCELED: it credits only what the node collected, and refuses while
+       anything is pending or when everything was collected.
 """
 
 import uuid
@@ -166,8 +171,12 @@ class AdminDisputeGuardTest(EscrowCollectionBase):
         self.taker.robot.refresh_from_db()
         return self.maker.robot.earned_rewards, self.taker.robot.earned_rewards
 
+    @patch(
+        f"{NOOP_LN}.lookup_invoice_status",
+        return_value=(LNPayment.Status.LOCKED, 0),
+    )
     @patch(f"{NOOP_LN}.double_check_htlc_is_settled", return_value=False)
-    def test_refused_while_not_received(self, _check, _notify, _sleep):
+    def test_refused_while_not_received(self, _check, _lookup, _notify, _sleep):
         for action in (
             "maker_wins",
             "taker_wins",
@@ -182,11 +191,127 @@ class AdminDisputeGuardTest(EscrowCollectionBase):
             self.assertEqual(self.order.status, Order.Status.DIS)
             self.assertEqual(self._rewards(), (0, 0))
 
+    @patch(
+        f"{NOOP_LN}.lookup_invoice_status",
+        return_value=(LNPayment.Status.SETLED, 0),
+    )
     @patch(f"{NOOP_LN}.double_check_htlc_is_settled", return_value=True)
-    def test_taker_wins_once_received(self, _check, _notify, _sleep):
+    def test_taker_wins_once_received(self, _check, _lookup, _notify, _sleep):
         self._admin("taker_wins")
 
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, Order.Status.MLD)
         # The taker is the seller of a BUY order: own bond + escrow.
         self.assertEqual(self._rewards()[1], 3_000 + 100_000)
+
+    def _node(self, mock_lookup, mock_check, settled, canceled):
+        """Node state per hold invoice: settled, canceled, else pending."""
+
+        def lookup(lnpayment):
+            if lnpayment.payment_hash in canceled:
+                return LNPayment.Status.CANCEL, 0
+            if lnpayment.payment_hash in settled:
+                return LNPayment.Status.SETLED, 0
+            return LNPayment.Status.LOCKED, 0
+
+        mock_lookup.side_effect = lookup
+        mock_check.side_effect = lambda payment_hash: payment_hash in settled
+
+    @patch(f"{NOOP_LN}.lookup_invoice_status")
+    @patch(f"{NOOP_LN}.double_check_htlc_is_settled")
+    def test_escrow_and_taker_bond_canceled(
+        self, mock_check, mock_lookup, _notify, _sleep
+    ):
+        # Collection failed after the dispute opened: escrow and taker bond
+        # (both on the seller's channel) CANCELED, the maker bond SETTLED.
+        self._node(
+            mock_lookup,
+            mock_check,
+            settled={self.maker_bond.payment_hash},
+            canceled={self.trade_escrow.payment_hash, self.taker_bond.payment_hash},
+        )
+        for action in (
+            "maker_wins",
+            "taker_wins",
+            "return_everything",
+            "successful_trade",
+        ):
+            messages = self._admin(action)
+            self.assertTrue(
+                any("return what was collected" in m for m in messages),
+                (action, messages),
+            )
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.DIS)
+        self.assertEqual(self._rewards(), (0, 0))
+
+        messages = self._admin("return_collected")
+
+        self.assertTrue(any("solved" in m for m in messages), messages)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.CCA)
+        # Only the maker bond reached the coordinator.
+        self.assertEqual(self._rewards(), (3_000, 0))
+        self.trade_escrow.refresh_from_db()
+        self.taker_bond.refresh_from_db()
+        self.maker_bond.refresh_from_db()
+        self.assertEqual(self.trade_escrow.status, LNPayment.Status.RETNED)
+        self.assertEqual(self.taker_bond.status, LNPayment.Status.RETNED)
+        self.assertEqual(self.maker_bond.status, LNPayment.Status.SETLED)
+
+    @patch(f"{NOOP_LN}.lookup_invoice_status")
+    @patch(f"{NOOP_LN}.double_check_htlc_is_settled")
+    def test_bond_returned_escrow_received(
+        self, mock_check, mock_lookup, _notify, _sleep
+    ):
+        # The bond was already recorded as returned (settle_hold_for_dispute
+        # found it canceled); the escrow is received.
+        self.taker_bond.status = LNPayment.Status.RETNED
+        self.taker_bond.save(update_fields=["status"])
+        self._node(
+            mock_lookup,
+            mock_check,
+            settled={self.maker_bond.payment_hash, self.trade_escrow.payment_hash},
+            canceled={self.taker_bond.payment_hash},
+        )
+        messages = self._admin("successful_trade")
+        self.assertTrue(any("taker bond" in m for m in messages), messages)
+        self.assertEqual(self._rewards(), (0, 0))
+
+        self._admin("return_collected")
+
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.CCA)
+        # The seller (taker) gets the escrow back, not the bond it already has.
+        self.assertEqual(self._rewards(), (3_000, 100_000))
+
+    @patch(f"{NOOP_LN}.lookup_invoice_status")
+    @patch(f"{NOOP_LN}.double_check_htlc_is_settled")
+    def test_return_collected_refused(self, mock_check, mock_lookup, _notify, _sleep):
+        # Escrow still pending in the node.
+        self._node(
+            mock_lookup,
+            mock_check,
+            settled={self.maker_bond.payment_hash},
+            canceled={self.taker_bond.payment_hash},
+        )
+        messages = self._admin("return_collected")
+        self.assertTrue(any("pending" in m for m in messages), messages)
+
+        # Everything collected: the regular actions apply.
+        self._node(
+            mock_lookup,
+            mock_check,
+            settled={
+                self.maker_bond.payment_hash,
+                self.taker_bond.payment_hash,
+                self.trade_escrow.payment_hash,
+            },
+            canceled=set(),
+        )
+        messages = self._admin("return_collected")
+        self.assertTrue(any("collected everything" in m for m in messages), messages)
+
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.DIS)
+        self.assertEqual(self._rewards(), (0, 0))
