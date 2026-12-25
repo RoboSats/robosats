@@ -22,6 +22,7 @@ import { FederationContext, type UseFederationStoreType } from '../../contexts/F
 import { Origin, type Coordinator } from '../../models';
 import headerStyleFix from '../DataGrid/HeaderFix';
 import RobotAvatar from '../RobotAvatar';
+import { coordinatorPagination } from './pagination';
 
 import { UseGarageStoreType, GarageContext } from '../../contexts/GarageContext';
 import { Origins } from '../../models/Coordinator.model';
@@ -46,12 +47,10 @@ const FederationTable = ({
     useContext<UseAppStoreType>(AppContext);
   const { garage } = useContext<UseGarageStoreType>(GarageContext);
   const theme = useTheme();
-  const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 0 });
 
   const [newAlias, setNewAlias] = useState<string>('');
   const [newUrl, setNewUrl] = useState<string>('');
   const [error, setError] = useState<string>();
-  const [useDefaultPageSize, setUseDefaultPageSize] = useState(true);
   const [verifyRatings, setVerifyRatings] = useState(false);
   const [verifcationText, setVerificationText] = useState<string>();
   const [openAddCoordinator, setOpenAddCoordinator] = useState<boolean>(false);
@@ -60,11 +59,11 @@ const FederationTable = ({
   const fontSize = theme.typography.fontSize;
   const verticalHeightFrame = 3.3;
   const verticalHeightRow = 3.27;
-  const defaultPageSize = Math.max(
+  const visibleRows = Math.max(
     Math.floor((maxHeight - verticalHeightFrame) / verticalHeightRow),
     1,
   );
-  const height = defaultPageSize * verticalHeightRow + verticalHeightFrame;
+  const height = visibleRows * verticalHeightRow + verticalHeightFrame;
   const mobile = windowSize.width < 44;
   // Regular expression to match a valid .onion URL
   const onionUrlPattern = /^((http|https):\/\/)?([a-zA-Z2-7]{16,56}\.onion)(\/.*)?$/;
@@ -104,12 +103,6 @@ const FederationTable = ({
       setVerificationText(t('Reloading. Invalid ratings will be filtered.'));
     }
   }, [verifyRatings]);
-
-  useEffect(() => {
-    if (useDefaultPageSize) {
-      setPaginationModel((prev) => ({ ...prev, pageSize: defaultPageSize }));
-    }
-  }, [federationUpdatedAt]);
 
   const localeText = {
     noResultsOverlayLabel: t('No coordinators found.'),
@@ -399,6 +392,7 @@ const FederationTable = ({
   };
 
   const { columns, width } = filteredColumns();
+  const coordinators = federation.getCoordinators();
 
   const onEnableChange = function (shortAlias: string): void {
     if (!federation.getCoordinator(shortAlias)) return;
@@ -457,7 +451,7 @@ const FederationTable = ({
           autoHeight={fillContainer}
           rowHeight={3.714 * theme.typography.fontSize}
           columnHeaderHeight={3.25 * theme.typography.fontSize}
-          rows={federation.getCoordinators().map((c) => ({
+          rows={coordinators.map((c) => ({
             ...c,
             isMajorityHash:
               c.info?.federation_hash != null &&
@@ -466,15 +460,7 @@ const FederationTable = ({
           getRowId={(params: Coordinator) => params.shortAlias}
           columns={columns as readonly GridColDef<Coordinator>[]}
           checkboxSelection={false}
-          paginationModel={fillContainer ? { page: 0, pageSize: 100 } : paginationModel}
-          pageSizeOptions={
-            width < 22 ? [] : [0, paginationModel.pageSize, defaultPageSize * 2, 50, 100]
-          }
-          onPaginationModelChange={(newModel) => {
-            setPaginationModel(newModel);
-            setUseDefaultPageSize(false);
-          }}
-          hideFooter={true}
+          {...coordinatorPagination(coordinators.length)}
         />
       </Box>
       <Grid
