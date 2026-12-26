@@ -25,8 +25,8 @@
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",
-    "electron": "^45.6.1",
-    "typescript": "^7.0.2"
+    "electron": "^45.8.2",
+    "typescript": "^7.1.2"
   },
   "build": {
     "appId": "com.electron.robosats",
