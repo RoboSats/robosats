@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from api.lightning.node import LNNode
-from api.logics import Logics
+from api.logics import Logics, escrow_collection_problem
 from api.models import LNPayment, OnchainPayment, Order
 from api.tasks import follow_send_payment, send_notification
 
@@ -35,6 +35,10 @@ class Command(BaseCommand):
 
             try:
                 self.follow_hold_invoices()
+            except Exception as e:
+                self.stderr.write(str(e))
+            try:
+                self.finish_settled_escrows()
             except Exception as e:
                 self.stderr.write(str(e))
             try:
@@ -131,6 +135,27 @@ class Command(BaseCommand):
             self.stdout.write(str(timezone.now()))
             self.stdout.write(str(debug))
 
+    def finish_settled_escrows(self):
+        """
+        Finishes orders whose seller confirmed the fiat payment but the
+        node did not yet report the trade escrow as settled at that time.
+        CHA covers orders that "undo fiat sent" moved back after the escrow
+        was settled, before undo_confirm_fiat_sent refused that.
+        """
+        queryset = Order.objects.filter(
+            status__in=[Order.Status.FSE, Order.Status.CHA],
+            trade_escrow__status=LNPayment.Status.SETLED,
+        )
+
+        for order in queryset:
+            try:
+                if Logics.finish_seller_confirmation(order):
+                    self.stdout.write(
+                        f"Order {order.id}: trade escrow settled, bonds returned and buyer payout started"
+                    )
+            except Exception as e:
+                self.stderr.write(str(e))
+
     def send_payments(self):
         """
         Checks for invoices and onchain payments that are due to be paid.
@@ -210,6 +235,14 @@ class Command(BaseCommand):
                 and order.trade_escrow.num_satoshis >= onchainpayment.num_satoshis
                 and order.is_swap is True
             ):
+                # Settled in the database is not enough: since LND v0.22 the escrow
+                # can still be pending, or end CANCELED if its collection failed.
+                problem = escrow_collection_problem(order)
+                if problem:
+                    self.stderr.write(
+                        f"Onchain payment {str(onchainpayment)} for order {str(order)} held: {problem}"
+                    )
+                    continue
                 # Sends out onchainpayment
                 LNNode.pay_onchain(
                     onchainpayment,

@@ -9,7 +9,7 @@ from django_admin_relation_links import AdminChangeLinksMixin
 from rest_framework.authtoken.admin import TokenAdmin
 from rest_framework.authtoken.models import TokenProxy
 
-from api.logics import Logics
+from api.logics import Logics, escrow_collection_problem, hold_invoice_state
 from api.models import Currency, LNPayment, MarketTick, OnchainPayment, Order, Robot
 from api.utils import render_order_logs
 from api.tasks import send_notification
@@ -151,6 +151,7 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
         "taker_wins",
         "return_everything",
         "successful_trade",
+        "return_collected",
         "compute_median_trade_time",
     ]
 
@@ -196,6 +197,31 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                     messages.ERROR,
                 )
 
+    def escrow_not_collected(self, request, order):
+        """Refuses to resolve a dispute whose trade escrow or bonds the node does
+        not report as received: since LND v0.22 a settled hold invoice is pending
+        until the HTLC is irrevocably settled, and ends CANCELED if its collection
+        fails. Crediting or paying it out then would pay sats the coordinator never
+        got. Once nothing is pending, "return what was collected" closes it."""
+        problem = escrow_collection_problem(order, wait=True)
+        if not problem:
+            for name, bond in (
+                ("maker bond", order.maker_bond),
+                ("taker bond", order.taker_bond),
+            ):
+                state = hold_invoice_state(bond, wait=True)
+                if state != "settled":
+                    problem = f"the lightning node does not show the {name} as settled ({state})"
+                    break
+        if problem:
+            self.message_user(
+                request,
+                f"Order {order.id} dispute not solved: {problem}. If nothing is pending, use 'Solve dispute: return what was collected'",
+                messages.ERROR,
+            )
+            return True
+        return False
+
     @admin.action(description="Solve dispute: maker wins")
     def maker_wins(self, request, queryset):
         """
@@ -207,6 +233,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
+                if self.escrow_not_collected(request, order):
+                    continue
                 own_bond_sats = order.maker_bond.num_satoshis
                 if Logics.is_buyer(order, order.maker):
                     if order.is_swap:
@@ -245,6 +273,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
+                if self.escrow_not_collected(request, order):
+                    continue
                 own_bond_sats = order.taker_bond.num_satoshis
                 if Logics.is_buyer(order, order.taker):
                     if order.is_swap:
@@ -283,6 +313,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
+                if self.escrow_not_collected(request, order):
+                    continue
                 Robot.objects.filter(pk=order.maker_bond.sender.robot.pk).update(
                     earned_rewards=F("earned_rewards") + order.maker_bond.num_satoshis
                 )
@@ -321,6 +353,8 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                 order.status in [Order.Status.DIS, Order.Status.WFR]
                 and order.is_disputed
             ):
+                if self.escrow_not_collected(request, order):
+                    continue
                 order.maker.robot.earned_rewards = order.maker_bond.num_satoshis
                 order.maker.robot.save(update_fields=["earned_rewards"])
                 order.taker.robot.earned_rewards = order.taker_bond.num_satoshis
@@ -367,6 +401,72 @@ class OrderAdmin(AdminChangeLinksMixin, admin.ModelAdmin):
                     f"Order {order.id} is not in a disputed state",
                     messages.ERROR,
                 )
+
+    @admin.action(description="Solve dispute: return what was collected")
+    def return_collected(self, request, queryset):
+        """
+        Solves a dispute whose trade escrow or a bond the node did not collect
+        (CANCELED in the node after RoboSats settled it, since LND v0.22, so its
+        payer already has those sats back). Credits back to their senders only
+        the escrow and bonds the node shows settled, like "return everything".
+        """
+        for order in queryset:
+            if not (
+                order.status in [Order.Status.DIS, Order.Status.WFR]
+                and order.is_disputed
+            ):
+                self.message_user(
+                    request,
+                    f"Order {order.id} is not in a disputed state",
+                    messages.ERROR,
+                )
+                continue
+
+            holds = (
+                ("Trade escrow", order.trade_escrow),
+                ("Maker bond", order.maker_bond),
+                ("Taker bond", order.taker_bond),
+            )
+            states = [hold_invoice_state(lnp, wait=True) for _, lnp in holds]
+            if "pending" in states:
+                self.message_user(
+                    request,
+                    f"Order {order.id} dispute not solved: the lightning node still shows a hold invoice as pending, try again later",
+                    messages.ERROR,
+                )
+                continue
+            if "returned" not in states:
+                self.message_user(
+                    request,
+                    f"Order {order.id} dispute not solved: the lightning node collected everything, use the other dispute actions",
+                    messages.ERROR,
+                )
+                continue
+
+            for (name, lnp), state in zip(holds, states):
+                if state == "settled":
+                    Robot.objects.filter(pk=lnp.sender.robot.pk).update(
+                        earned_rewards=F("earned_rewards") + lnp.num_satoshis
+                    )
+                    order.log(f"{name} was returned as compensation")
+                elif lnp is not None:
+                    if lnp.status not in (
+                        LNPayment.Status.RETNED,
+                        LNPayment.Status.CANCEL,
+                    ):
+                        lnp.status = LNPayment.Status.RETNED
+                        lnp.save(update_fields=["status"])
+                    order.log(
+                        f"{name} was not collected by the lightning node: its sender already has it back"
+                    )
+
+            order.update_status(Order.Status.CCA)
+
+            self.message_user(
+                request,
+                f"Dispute of order {order.id} solved, what the node collected returned as compensations",
+                messages.SUCCESS,
+            )
 
     @admin.action(description="Compute median trade completion time")
     def compute_median_trade_time(self, request, queryset):

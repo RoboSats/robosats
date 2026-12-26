@@ -1,4 +1,5 @@
 import math
+import time
 from datetime import timedelta
 
 from decouple import config, Csv
@@ -41,6 +42,16 @@ MAX_MINING_NETWORK_SPEEDUP_EXPECTED = float(
 
 GEOBLOCKED_COUNTRIES = config("GEOBLOCKED_COUNTRIES", cast=Csv(), default="")
 
+# How long to wait for the node to report a hold invoice as SETTLED after settling it
+# (LND v0.22 reports it as ACCEPTED until the HTLC is irrevocably settled with the peer).
+# Default: 30 lookups 0.2 s apart, about 6 s.
+HTLC_SETTLED_CHECK_ATTEMPTS = max(
+    1, config("HTLC_SETTLED_CHECK_ATTEMPTS", cast=int, default=30)
+)
+HTLC_SETTLED_CHECK_INTERVAL = max(
+    0.0, config("HTLC_SETTLED_CHECK_INTERVAL", cast=float, default=0.2)
+)
+
 
 def payout_problem(lnpayment):
     """Why a buyer payout must not be sent now, or None. Checked right before every
@@ -62,12 +73,54 @@ def payout_problem(lnpayment):
     cap = config("PAYOUT_MAX_SATS", cast=int, default=0)
     if cap and lnpayment.num_satoshis > cap:
         return f"payout {lnpayment.num_satoshis} is over PAYOUT_MAX_SATS ({cap})"
+    return escrow_collection_problem(order)
+
+
+def escrow_collection_problem(order, wait=False):
+    """Why the trade escrow of an order can't be paid out or credited yet, or None.
+    The database status is not enough: since LND v0.22 a settled hold invoice is
+    PENDING_SETTLE until the HTLC is irrevocably settled, and it ends CANCELED
+    (nothing received) if collection fails after the preimage was released.
+    With wait=True, polls like Logics.wait_htlc_settled."""
+    escrow = order.trade_escrow
+    if escrow is None or escrow.status != LNPayment.Status.SETLED:
+        return "the trade escrow is not settled"
     try:
-        if not LNNode.double_check_htlc_is_settled(escrow.payment_hash):
-            return "the lightning node does not show the trade escrow as settled"
+        if wait:
+            settled = Logics.wait_htlc_settled(escrow.payment_hash)
+        else:
+            settled = LNNode.double_check_htlc_is_settled(escrow.payment_hash)
     except Exception as e:
         return f"could not check the escrow in the lightning node ({e})"
+    if not settled:
+        return "the lightning node does not show the trade escrow as settled"
     return None
+
+
+def hold_invoice_state(lnpayment, wait=False):
+    """What the coordinator holds of a hold invoice, as the node reports it:
+    "settled" (received), "returned" (the node shows it CANCELED, or RoboSats
+    returned it: nothing was received) or "pending" (still locked, the settle
+    not final yet under LND v0.22, or the node could not be checked).
+    With wait=True, polls like Logics.wait_htlc_settled."""
+    if lnpayment is None or lnpayment.status in (
+        LNPayment.Status.RETNED,
+        LNPayment.Status.CANCEL,
+    ):
+        return "returned"
+    status, _ = LNNode.lookup_invoice_status(lnpayment)
+    if status == LNPayment.Status.CANCEL:
+        return "returned"
+    if lnpayment.status != LNPayment.Status.SETLED:
+        return "pending"
+    try:
+        if wait:
+            settled = Logics.wait_htlc_settled(lnpayment.payment_hash)
+        else:
+            settled = LNNode.double_check_htlc_is_settled(lnpayment.payment_hash)
+    except Exception:
+        return "pending"
+    return "settled" if settled else "pending"
 
 
 class Logics:
@@ -320,7 +373,12 @@ class Logics:
         ]
 
         # in any case, if order is_swap and there is an onchain_payment, cancel it.
-        if order.status not in does_not_expire:
+        # In CHA/FSE only once the dispute is open: open_dispute finishes the trade
+        # (and pays this payout) if the seller confirmed and the escrow was received.
+        if order.status not in does_not_expire and order.status not in [
+            Order.Status.CHA,
+            Order.Status.FSE,
+        ]:
             cls.cancel_onchain_payment(order)
 
         if order.status in does_not_expire:
@@ -461,10 +519,18 @@ class Logics:
             # Another weird case. The time to confirm 'fiat sent or received' expired. Yet no dispute
             # was opened. Hint: a seller-scammer could persuade a buyer to not click "fiat
             # sent", we assume this is a dispute case by default.
-            cls.open_dispute(order)
-            order.log(
-                "Order expired during chat and a dispute was opened automatically"
-            )
+            valid, _ = cls.open_dispute(order)
+            if valid:
+                cls.cancel_onchain_payment(order)
+                order.log(
+                    "Order expired during chat and a dispute was opened automatically"
+                )
+            elif order.status in [Order.Status.PAY, Order.Status.SUC]:
+                # The seller had confirmed and the node reports the escrow
+                # settled: open_dispute finished the trade instead.
+                order.log(
+                    "Order expired after the seller confirmed and the trade escrow was settled: the trade was finished instead of opening a dispute"
+                )
             return True
 
     @classmethod
@@ -500,10 +566,46 @@ class Logics:
         if order.expires_at and timezone.now() < order.expires_at - timedelta(hours=18):
             return False, new_error(1054)
 
-        if not order.trade_escrow.status == LNPayment.Status.SETLED:
-            cls.settle_escrow(order)
-            cls.settle_bond(order.maker_bond)
-            cls.settle_bond(order.taker_bond)
+        # Same row lock as finish_seller_confirmation, so a seller confirmation that
+        # follow_invoices is finishing and this dispute can't interleave.
+        with transaction.atomic():
+            Order.objects.select_for_update().get(pk=order.pk)
+            order.refresh_from_db()
+            if order.status not in valid_status_open_dispute:
+                return False, new_error(1013)
+            return cls._open_dispute_locked(order, user)
+
+    @classmethod
+    def _open_dispute_locked(cls, order, user):
+        escrow_event = None
+        if order.trade_escrow.status == LNPayment.Status.SETLED:
+            # The seller already confirmed and the escrow preimage was released.
+            # If the node reports it settled, the trade is done: finish it.
+            if cls.finish_seller_confirmation(order):
+                return False, new_error(1013)
+            # Received, but the buyer can't be paid now (e.g. the payout was
+            # cancelled); not collected yet (LND v0.22 PENDING_SETTLE, e.g. a
+            # peer offline); or CANCELED: collection failed after the preimage
+            # was released.
+            state = hold_invoice_state(order.trade_escrow)
+            if state == "settled":
+                escrow_event = "Trade escrow was **settled**"
+            elif state == "returned":
+                escrow_event = "Trade escrow was settled by the seller, but the lightning node reports its collection **failed** (CANCELED): it was not received"
+            else:
+                escrow_event = "Trade escrow was settled by the seller, but the lightning node does not report it as received yet"
+        else:
+            escrow = cls.settle_hold_for_dispute(order.trade_escrow)
+            if escrow.status == LNPayment.Status.SETLED:
+                escrow_event = "Trade escrow was **settled**"
+            else:
+                status = LNPayment.Status(escrow.status).label
+                escrow_event = f"Trade escrow was **not settled** ({status})"
+
+        # The bonds are settled whatever the escrow state: otherwise they stay
+        # locked and the node cancels them back to their payers later on.
+        maker_bond = cls.settle_hold_for_dispute(order.maker_bond)
+        taker_bond = cls.settle_hold_for_dispute(order.taker_bond)
 
         order.is_disputed = True
         order.update_status(Order.Status.DIS)
@@ -528,10 +630,39 @@ class Logics:
         order.log(
             f"Dispute was opened {f'by Robot({user.robot.id},{user.username})' if user else ''}"
         )
-        order.log("Maker bond was **settled**")
-        order.log("Taker bond was **settled**")
+        order.log(escrow_event)
+        for name, bond in (("Maker", maker_bond), ("Taker", taker_bond)):
+            if bond is not None and bond.status == LNPayment.Status.SETLED:
+                order.log(f"{name} bond was **settled**")
+            else:
+                status = LNPayment.Status(bond.status).label if bond else "missing"
+                order.log(f"{name} bond was **not settled** ({status})")
 
         return True, None
+
+    @classmethod
+    def settle_hold_for_dispute(cls, lnpayment):
+        """Settles a hold invoice that is still locked and returns it. One the node
+        already shows settled (e.g. an earlier attempt failed after settling it in
+        the node) is recorded as settled. One the node already shows canceled (its
+        HTLC timed out, so the payer has the sats back) is recorded as returned.
+        Other errors are raised."""
+        if lnpayment is None or lnpayment.status != LNPayment.Status.LOCKED:
+            return lnpayment
+        try:
+            settled = LNNode.settle_hold_invoice(lnpayment.preimage)
+        except Exception as e:
+            if "invoice already canceled" in str(e):
+                lnpayment.status = LNPayment.Status.RETNED
+                lnpayment.save(update_fields=["status"])
+                return lnpayment
+            if "invoice already settled" not in str(e):
+                raise
+            settled = True
+        if settled:
+            lnpayment.status = LNPayment.Status.SETLED
+            lnpayment.save(update_fields=["status"])
+        return lnpayment
 
     def dispute_statement(order, user, statement):
         """Updates the dispute statements"""
@@ -1137,7 +1268,11 @@ class Logics:
         # When a user asks for cancel, 'order.m/t/aker_asked_cancel' goes True.
         # When the second user asks for cancel. Order is totally cancelled.
         # Must have a small cost for both parties to prevent node DDOS.
-        elif order.status in [Order.Status.WFI, Order.Status.CHA]:
+        elif order.status in [Order.Status.WFI, Order.Status.CHA] and not (
+            order.trade_escrow and order.trade_escrow.status == LNPayment.Status.SETLED
+        ):
+            # An escrow the seller already settled can't be returned: such an order
+            # (CHA after an undone "fiat sent") is finished by follow_invoices.
             # if the maker had asked, and now the taker does: cancel order, return everything
             if order.maker_asked_cancel and user == order.taker:
                 cls.collaborative_cancel(order)
@@ -1715,26 +1850,76 @@ class Logics:
                     return False, new_error(1028)
 
                 # !!! KEY LINE - SETTLES THE TRADE ESCROW !!!
-                if cls.settle_escrow(order):
-                    order.trade_escrow.status = LNPayment.Status.SETLED
-                    order.trade_escrow.save(update_fields=["status"])
+                if order.trade_escrow.status != LNPayment.Status.SETLED:
+                    if cls.settle_escrow(order):
+                        order.trade_escrow.status = LNPayment.Status.SETLED
+                        order.trade_escrow.save(update_fields=["status"])
 
-                # Double check the escrow is settled.
-                if LNNode.double_check_htlc_is_settled(order.trade_escrow.payment_hash):
-                    # RETURN THE BONDS
-                    cls.return_bond(order.taker_bond)
-                    cls.return_bond(order.maker_bond)
-                    order.log("Taker bond was **unlocked**")
-                    order.log("Maker bond was **unlocked**")
-                    # !!! KEY LINE - PAYS THE BUYER INVOICE !!!
-                    cls.pay_buyer(order)
-
+                if cls.wait_htlc_settled(order.trade_escrow.payment_hash):
+                    cls.finish_seller_confirmation(order)
                     return True, None
 
         else:
             return False, new_error(1029)
 
         return True, None
+
+    @classmethod
+    def wait_htlc_settled(cls, payment_hash):
+        """Polls the node until it reports the hold invoice as settled.
+        Returns False if it is still not settled after the last attempt."""
+        attempts = HTLC_SETTLED_CHECK_ATTEMPTS
+        for attempt in range(attempts):
+            if LNNode.double_check_htlc_is_settled(payment_hash):
+                return True
+            if attempt + 1 < attempts:
+                time.sleep(HTLC_SETTLED_CHECK_INTERVAL)
+        return False
+
+    @classmethod
+    def finish_seller_confirmation(cls, order):
+        """Returns the bonds and pays the buyer of an order whose seller confirmed
+        and whose trade escrow is settled in the database and in the node. Safe to
+        call more than once. Normally the order is in FSE; CHA covers an order that
+        "undo fiat sent" moved back after the escrow was settled (allowed before
+        undo_confirm_fiat_sent refused it)."""
+        with transaction.atomic():
+            locked = Order.objects.select_for_update().get(pk=order.pk)
+            escrow = locked.trade_escrow
+            if locked.status not in (Order.Status.FSE, Order.Status.CHA):
+                return False
+            if escrow is None or escrow.status != LNPayment.Status.SETLED:
+                return False
+            if not LNNode.double_check_htlc_is_settled(escrow.payment_hash):
+                return False
+            # Check the buyer can be paid before returning the bonds: a cancelled
+            # onchain payout would leave the trade with no bonds and no payout.
+            if locked.is_swap:
+                payable = (
+                    locked.payout_tx is not None
+                    and locked.payout_tx.status == OnchainPayment.Status.VALID
+                )
+            else:
+                payable = locked.payout is not None
+            if not payable:
+                return False
+            if locked.status == Order.Status.CHA:
+                locked.log(
+                    "The seller had confirmed and the trade escrow is settled: finishing the trade although 'fiat sent' was undone"
+                )
+                # complete_order (onchain payouts) only moves on from FSE.
+                locked.update_status(Order.Status.FSE)
+
+            # RETURN THE BONDS
+            cls.return_bond(locked.taker_bond)
+            cls.return_bond(locked.maker_bond)
+            locked.log("Taker bond was **unlocked**")
+            locked.log("Maker bond was **unlocked**")
+            # !!! KEY LINE - PAYS THE BUYER INVOICE !!!
+            paid = cls.pay_buyer(locked)
+
+        order.refresh_from_db()
+        return bool(paid)
 
     @classmethod
     def undo_confirm_fiat_sent(cls, order, user):
@@ -1745,6 +1930,8 @@ class Logics:
             return False, new_error(1030)
 
         if order.status != Order.Status.FSE:
+            return False, new_error(1031)
+        if order.trade_escrow.status == LNPayment.Status.SETLED:
             return False, new_error(1031)
         order.update_status(Order.Status.CHA)
         order.is_fiat_sent = False
@@ -1814,7 +2001,7 @@ class Logics:
         ):
             return f"reward {reward} is larger than the smaller bond"
         try:
-            if not LNNode.double_check_htlc_is_settled(slashed_bond.payment_hash):
+            if not cls.wait_htlc_settled(slashed_bond.payment_hash):
                 return "the lightning node does not show the slashed bond as settled"
         except Exception as e:
             return f"could not check the slashed bond in the lightning node ({e})"
