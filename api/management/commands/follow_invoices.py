@@ -26,6 +26,10 @@ class Command(BaseCommand):
     help = "Follows all active hold invoices, sends out payments"
     rest = 5  # seconds between consecutive checks for invoice updates
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.onchain_retry_at = {}
+
     def handle(self, *args, **options):
         """Infinite loop to check invoices and retry payments.
         ever mind database locked error, keep going, print out"""
@@ -198,6 +202,9 @@ class Command(BaseCommand):
         )
 
         for onchainpayment in queryset:
+            retry_at = self.onchain_retry_at.get(onchainpayment.id)
+            if retry_at and timezone.now() < retry_at:
+                continue
             # Checks that this onchain payment is part of an order with a settled escrow
             if not hasattr(onchainpayment, "order_paid_TX"):
                 self.stderr.write(
@@ -211,11 +218,17 @@ class Command(BaseCommand):
                 and order.is_swap is True
             ):
                 # Sends out onchainpayment
-                LNNode.pay_onchain(
+                sent = LNNode.pay_onchain(
                     onchainpayment,
                     OnchainPayment.Status.QUEUE,
                     OnchainPayment.Status.MEMPO,
                 )
+                if sent:
+                    self.onchain_retry_at.pop(onchainpayment.id, None)
+                else:
+                    self.onchain_retry_at[onchainpayment.id] = (
+                        timezone.now() + timedelta(minutes=int(config("RETRY_TIME")))
+                    )
 
             else:
                 self.stderr.write(

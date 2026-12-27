@@ -39,7 +39,13 @@ class-definition time (also import time), reused by every call.
   field and the env read is commented out (`# Cannot perform selfpayments`).
 - `pay_onchain(cls, onchainpayment, queue_code=5, on_mempool_code=2)` — first arg is an
   `OnchainPayment` **object**. Flips status from `queue_code` to `on_mempool_code`
-  *before* broadcasting.
+  *before* broadcasting. Returns `True` once sent. If the node refuses, it calls
+  `OnchainPayment.sending_failed` and returns `False`: errors in
+  `ONCHAIN_NOT_SENT_ERRORS` (defined per vendor) prove that nothing was sent and flip the
+  status back to `queue_code`; after any other error the transaction may exist, so the
+  status stays `on_mempool_code` and the order log tells the coordinator to check. Only
+  add an error to that list if the node can't return it after broadcasting, or the buyer
+  can be paid twice.
 - `estimate_fee(cls, amount_sats, target_conf=2, min_confs=1)` → `{mining_fee_sats,
   mining_fee_rate}`. LND actually uses `target_conf`/`min_confs` against a dummy/burn
   address; CLN accepts but ignores both, using a fixed ~12-block "opening channel" bucket.
@@ -103,14 +109,16 @@ True`, flips `OnchainPayment.Status` to `VALID`. → `Logics.pay_buyer` flips it
 sufficient, then calls `LNNode.pay_onchain`, which flips `QUEUE → MEMPO` *before*
 broadcasting. **`OnchainPayment.Status.CONFI` is never written by any code path** — defined
 in the enum, only ever read/filtered (`views.py`, `control/tasks.py`) — there is no
-block-confirmation watcher in this codebase. Additionally, there is **no automated
-recovery for swap transactions that are dropped from the mempool or remain stuck**. Because
+block-confirmation watcher in this codebase. If the node refuses to send and the error
+proves that nothing was sent, the payment goes back to `QUEUE` and is retried (see
+`pay_onchain` above). Additionally, there is **no automated
+recovery for swap transactions that are dropped from the mempool or remain stuck**, or for
+payments whose sending ended in an ambiguous error. Because
 the trade escrow is settled to the coordinator *before* broadcast (at the `QUEUE → MEMPO`
-flip), a failed broadcast or mempool eviction leaves the buyer with nothing and the
+flip), such a payment leaves the buyer with nothing and the
 coordinator holding the escrow. Resolution in that scenario is entirely manual /
-operator-level (RBF, CPFP, rebroadcast, or manual refund coordinated out-of-band). This
-is a known operational gap with no incidents to date; treat `MEMPO`-and-onward as
-effectively irreversible from the codebase's perspective.
+operator-level (RBF, CPFP, rebroadcast, or manual refund coordinated out-of-band). Treat
+`MEMPO`-and-onward as effectively irreversible from the codebase's perspective.
 
 ## Retry/timeout mechanics
 `follow_send_payment` runs as the Celery task of the same name with `time_limit=180,
@@ -151,7 +159,8 @@ no longer exists and raises `AttributeError` at runtime if referenced.
 Keep LND and CLN method signatures in lockstep — `node.py`'s aliasing assumes identical
 call signatures on both classes. Never call vendor gRPC stubs directly from `api/` —
 always go through `LNNode`. Don't assume `CONFI` is reachable; anything gating on it will
-never fire. Treat `pay_onchain`/broadcast code as irreversible once past the `MEMPO` flip.
+never fire. Treat `pay_onchain`/broadcast code as irreversible once past the `MEMPO` flip,
+except for the `ONCHAIN_NOT_SENT_ERRORS`.
 **Before upgrading CLN, check holdinvoice compatibility** — holdinvoice v4.0.0 supports
 CLN up to v25.09.x only. Upgrading CLN beyond the holdinvoice-supported range will silently
 break all hold invoice locking.

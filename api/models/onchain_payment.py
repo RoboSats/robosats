@@ -102,6 +102,24 @@ class OnchainPayment(models.Model):
     def __str__(self):
         return f"TX-{str(self.id)}: {self.Concepts(self.concept).label} - {self.Status(self.status).label}"
 
+    def sending_failed(self, reason, not_sent, queue_code):
+        if not_sent:
+            self.status = queue_code
+            self.save(update_fields=["status"])
+            event = (
+                f"OnchainPayment({self.id}) **not sent**, it will be retried: {reason}"
+            )
+            level = "WARN"
+        else:
+            event = f"OnchainPayment({self.id}) **may not have been sent**, it will not be retried. Check the node's transactions before paying it again: {reason}"
+            level = "ERROR"
+
+        print(event, flush=True)
+        order = self.order_paid_TX
+        already_logged = f"OnchainPayment({self.id}) **not sent**" in (order.logs or "")
+        if not (not_sent and already_logged):
+            order.log(event, level=level)
+
     class Meta:
         verbose_name = "Onchain payment"
         verbose_name_plural = "Onchain payments"

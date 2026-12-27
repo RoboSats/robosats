@@ -35,6 +35,12 @@ CLN_GRPC_HOST = config("CLN_GRPC_HOST", cast=str, default="localhost:9999")
 CLN_GRPC_HOLD_HOST = config("CLN_GRPC_HOLD_HOST", cast=str, default="localhost:9998")
 DISABLE_ONCHAIN = config("DISABLE_ONCHAIN", cast=bool, default=True)
 MAX_SWAP_AMOUNT = config("MAX_SWAP_AMOUNT", cast=int, default=500000)
+ONCHAIN_NOT_SENT_ERRORS = (
+    "failed to connect to all addresses",
+    "code: some(301)",
+    "code: some(304)",
+    "code: some(313)",
+)
 
 
 class CLNNode:
@@ -252,7 +258,13 @@ class CLNNode:
             onchainpayment.status = on_mempool_code
             onchainpayment.save(update_fields=["status"])
             nodestub = node_pb2_grpc.NodeStub(cls.node_channel)
-            response = nodestub.Withdraw(request)
+            try:
+                response = nodestub.Withdraw(request)
+            except grpc.RpcError as e:
+                reason = str(e.details())
+                not_sent = any(err in reason.lower() for err in ONCHAIN_NOT_SENT_ERRORS)
+                onchainpayment.sending_failed(reason, not_sent, queue_code)
+                return False
 
             if response.txid:
                 onchainpayment.txid = response.txid.hex()
