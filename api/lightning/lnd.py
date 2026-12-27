@@ -46,6 +46,19 @@ except Exception:
 LND_GRPC_HOST = config("LND_GRPC_HOST")
 DISABLE_ONCHAIN = config("DISABLE_ONCHAIN", cast=bool, default=True)
 MAX_SWAP_AMOUNT = config("MAX_SWAP_AMOUNT", cast=int, default=500_000)
+ONCHAIN_NOT_SENT_ERRORS = (
+    "failed to connect to all addresses",
+    "wallet locked, unlock it",
+    "waiting to start, rpc services not available",
+    "not yet ready to accept calls",
+    "insufficient funds available to construct transaction",
+    "reserved wallet balance invalidated",
+    "min relay fee not met",
+    "mempool min fee not met",
+    "bad txns inputs missingorspent",
+    "txn mempool conflict",
+    "output already spent",
+)
 
 
 # Logger function used to build tests/mocks/lnd.py
@@ -219,7 +232,14 @@ class LNDNode:
             onchainpayment.status = on_mempool_code
             onchainpayment.save(update_fields=["status"])
             lightningstub = lightning_pb2_grpc.LightningStub(cls.channel)
-            response = lightningstub.SendCoins(request)
+            try:
+                response = lightningstub.SendCoins(request)
+            except grpc.RpcError as e:
+                reason = str(e.details())
+                normalized = reason.lower().replace("-", " ")
+                not_sent = any(err in normalized for err in ONCHAIN_NOT_SENT_ERRORS)
+                onchainpayment.sending_failed(reason, not_sent, queue_code)
+                return False
             log("lightning_pb2_grpc.SendCoins", request, response)
 
             if response.txid:

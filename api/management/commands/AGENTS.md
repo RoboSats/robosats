@@ -31,7 +31,10 @@ the Celery task `follow_send_payment` for LN payouts stuck `in_flight` >3 min, n
 `FLIGHT`, or `FAILRO` retries older than env `RETRY_TIME` minutes (attempts capped at 2).
 `send_onchain_payments()` calls `LNNode.pay_onchain` for any `QUEUE`d `OnchainPayment` once
 `trade_escrow` is confirmed `SETLED` and sufficient — see `api/lightning/AGENTS.md` for the
-swap flow this drives. `is_same_status` (the CANCEL/RETNED equivalence check — see
+swap flow this drives. A payment that `pay_onchain` did not send waits `RETRY_TIME` minutes
+before the next attempt, as each attempt blocks the loop for 3 to 13 seconds. The wait is
+kept in memory (`Command.onchain_retry_at`), so a restart retries at once.
+`is_same_status` (the CANCEL/RETNED equivalence check — see
 `api/lightning/AGENTS.md`) has a **dead duplicate definition** inside this file: a
 module-level function (the one actually called) and an unbound `Command` method with an
 identical body that's never invoked. An unimplemented `elif status == INVGEN: pass` branch
