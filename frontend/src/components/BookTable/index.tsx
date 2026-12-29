@@ -29,6 +29,7 @@ import currencyDict from '../../utils/currencies';
 import { type PublicOrder } from '../../models';
 import { filterOrders, hexToRgb, statusBadgeColor, pn, amountToString } from '../../utils';
 import BookControl from './BookControl';
+import { emptyBookMessage } from './emptyBookMessage';
 
 import { FlagWithProps } from '../Icons';
 import { PaymentStringAsIcons } from '../PaymentMethods';
@@ -87,6 +88,35 @@ interface ColumnSpecEntry {
     object: (width?: number) => object;
   };
 }
+
+const NoResultsOverlay = function (): React.JSX.Element {
+  const { fav } = useContext<UseAppStoreType>(AppContext);
+  const { t } = useTranslation();
+
+  return (
+    <Grid
+      container
+      sx={{
+        width: '100%',
+        height: '100%',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexDirection: 'column',
+      }}
+    >
+      <Grid>
+        <Typography align='center' component='h5' variant='h5'>
+          {emptyBookMessage(fav, t)}
+        </Typography>
+      </Grid>
+      <Grid>
+        <Typography align='center' color='primary' variant='h6'>
+          {t('Be the first one to create an order')}
+        </Typography>
+      </Grid>
+    </Grid>
+  );
+};
 
 const BookTable = ({
   orderList,
@@ -927,41 +957,6 @@ const BookTable = ({
 
         <Grid>
           <GridPagination />
-        </Grid>
-      </Grid>
-    );
-  };
-
-  const NoResultsOverlay = function (): React.JSX.Element {
-    return (
-      <Grid
-        container
-
-        sx={{
-          width: '100%',
-          height: '100%',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexDirection: 'column',
-        }}
-      >
-        <Grid>
-          <Typography align='center' component='h5' variant='h5'>
-            {fav.type === 0
-              ? t('No orders found to sell BTC for {{currencyCode}}', {
-                  currencyCode:
-                    fav.currency === 0 ? t('ANY') : currencyDict[fav.currency.toString()],
-                })
-              : t('No orders found to buy BTC for {{currencyCode}}', {
-                  currencyCode:
-                    fav.currency === 0 ? t('ANY') : currencyDict[fav.currency.toString()],
-                })}
-          </Typography>
-        </Grid>
-        <Grid>
-          <Typography align='center' color='primary' variant='h6'>
-            {t('Be the first one to create an order')}
-          </Typography>
         </Grid>
       </Grid>
     );
