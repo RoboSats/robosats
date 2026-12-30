@@ -30,6 +30,12 @@ class-definition time (also import time), reused by every call.
   and community donations (`tasks.send_community_donation`). Fee limit is read directly from
   `lnpayment.routing_budget_sats` (absolute sats, stored by the caller). Returns
   `(bool, Optional[str] failure_reason)` on all paths — consistent across LND and CLN.
+- `track_payment(cls, lnpayment)` → **dict** `{status, failure_reason[, fee, preimage]}` for
+  `Logics.reconcile_reward_withdrawals`. `status` is `SUCCED`, `FAILRO`, `FLIGHT` (pending or
+  undecided) or `None` when the node never initiated the payment. LND: first update of
+  `RouterStub.TrackPaymentV2`; "payment isn't initiated" maps to `None` except for AMP
+  invoices (features 30/31), which `pay_invoice` sends under a random set ID that this
+  lookup cannot see, so they stay `FLIGHT`. CLN: `ListPays` by hash. Node errors raise.
 - `follow_send_payment(cls, lnpayment, fee_limit_sat, timeout_seconds)` — **`fee_limit_sat`
   is absolute satoshis, not ppm** (converted by the caller in `tasks.py`). LND streams via
   `RouterStub.SendPaymentV2`; CLN polls `ListPays` in a loop with recursive retry.

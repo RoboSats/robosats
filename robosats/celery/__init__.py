@@ -56,6 +56,10 @@ app.conf.beat_schedule = {
         "task": "compute_node_balance",
         "schedule": timedelta(minutes=60),
     },
+    "reconcile-reward-withdrawals": {  # Settles interrupted reward withdrawals
+        "task": "reconcile_reward_withdrawals",
+        "schedule": timedelta(minutes=5),
+    },
 }
 
 app.conf.timezone = "UTC"

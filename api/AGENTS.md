@@ -171,6 +171,7 @@ and `api/models/AGENTS.md`'s **Trade economics**).
 | `chatrooms-cleansing` | `chatrooms_cleansing` | daily `crontab(0,0)` | `chat/` |
 | `do-accounting` | `do_accounting` | daily `crontab(23,59)` | `control/` |
 | `compute-node-balance` | `compute_node_balance` | 60 min | `control/` |
+| `reconcile-reward-withdrawals` | `reconcile_reward_withdrawals` | 5 min | api |
 
 `cache_market`'s registered name differs from its fn name (`cache_market`) — search by
 registered name. `users_cleansing` deletes robots +12h old, never traded, no rewards/TG/
@@ -369,7 +370,9 @@ entry. Don't add a cost to collaborative cancel, or a loser-penalty field to dis
 `num_disputes`, without confirming the product intent above first.
 
 **Do not** re-credit rewards — a user able to force repeated
-exceptions could restore rewards they already received (exploit).
+exceptions could restore rewards they already received (exploit). The only refunds are a
+FAILRO reported by `pay_invoice` and `reconcile_reward_withdrawals` acting on what the node
+reports (see `api/models/AGENTS.md`).
 
 ## Rules
 

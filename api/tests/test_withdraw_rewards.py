@@ -130,6 +130,7 @@ class WithdrawRewardsTest(TestCase):
             )
             self.assertEqual(created["routing_budget_sats"], self.routing_budget_sats)
             self.assertEqual(created["num_satoshis"], self.num_satoshis)
+            self.assertIsNotNone(created["last_routing_time"])
             pay.assert_called_once_with(lnp)
             return result
 
