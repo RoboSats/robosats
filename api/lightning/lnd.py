@@ -598,6 +598,42 @@ class LNDNode:
         return False, "Payment stream ended without a final status"
 
     @classmethod
+    def track_payment(cls, lnpayment):
+        """Looks up an outgoing payment. Used to reconcile reward withdrawals"""
+        from api.models import LNPayment
+
+        result = {"status": LNPayment.Status.FLIGHT, "failure_reason": None}
+        request = router_pb2.TrackPaymentRequest(
+            payment_hash=bytes.fromhex(lnpayment.payment_hash)
+        )
+        routerstub = router_pb2_grpc.RouterStub(cls.channel)
+        stream = routerstub.TrackPaymentV2(request, timeout=30)
+        try:
+            response = next(stream)
+        except grpc.RpcError as e:
+            if "payment isn't initiated" not in str(e):
+                raise
+            lightningstub = lightning_pb2_grpc.LightningStub(cls.channel)
+            payreq = lightningstub.DecodePayReq(
+                lightning_pb2.PayReqString(pay_req=lnpayment.invoice)
+            )
+            if 30 not in payreq.features and 31 not in payreq.features:
+                result["status"] = None
+            return result
+        finally:
+            stream.cancel()
+        log("router_pb2_grpc.TrackPaymentV2", request, response)
+
+        if response.status == lightning_pb2.Payment.PaymentStatus.SUCCEEDED:
+            result["status"] = LNPayment.Status.SUCCED
+            result["fee"] = float(response.fee_msat) / 1000
+            result["preimage"] = response.payment_preimage
+        elif response.status == lightning_pb2.Payment.PaymentStatus.FAILED:
+            result["status"] = LNPayment.Status.FAILRO
+            result["failure_reason"] = response.failure_reason
+        return result
+
+    @classmethod
     def follow_send_payment(cls, lnpayment, fee_limit_sat, timeout_seconds):
         """
         Sends sats to buyer, continuous update.

@@ -16,6 +16,7 @@ external call (config lookups, HTTP session, file I/O) is mocked via `unittest.m
 | `test_notifications.py` | `Notifications` fan-out methods |
 | `test_payout_amount.py` | `payout_amount` / fee-split math |
 | `test_withdraw_rewards.py` | `withdraw_rewards` flow — three `pay_invoice` outcomes (success, FAILRO, ambiguous) |
+| `test_reward_reconcile.py` | `reconcile_reward_withdrawals` (succeeded, failed, never initiated + expired/not expired, in flight, final/recent rows skipped, node unreachable, no double refund) and `track_payment` on LND (`TrackPaymentV2`, AMP guard) and CLN (`ListPays`) with mocked stubs |
 | `test_slashed_rewards.py` | `add_slashed_rewards` idempotency (exploit regression), reward-source gate, reward math, concurrent-cancel Postgres stress test |
 | `test_payout_safety.py` | `payout_problem()` gates, `follow_send_payment` hold behaviour, `withdraw_rewards` rate limits (cooldown + global daily max) |
 | `test_open_dispute.py` | `Logics.open_dispute()` — full custody path on expired CHA order (escrow + both bonds settled, status DIS, notification fired, no auto-resolution); guards that `automatic_dispute_resolution` no longer exists; invalid-status (error 1013) and too-early (error 1054) rejection paths |

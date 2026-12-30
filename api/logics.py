@@ -1996,6 +1996,7 @@ class Logics:
                         expires_at=reward_payout["expires_at"],
                         routing_budget_ppm=routing_budget_ppm,
                         routing_budget_sats=routing_budget_sats,
+                        last_routing_time=timezone.now(),
                     )
             # Might fail if payment_hash already exists in DB
             except Exception:
@@ -2026,6 +2027,59 @@ class Logics:
             return False, new_error(3005, {"failure_reason": failure_reason})
 
         return False, new_error(3006, {"failure_reason": failure_reason})
+
+    @classmethod
+    def reconcile_reward_withdrawals(cls):
+        pending = (LNPayment.Status.VALIDI, LNPayment.Status.FLIGHT)
+        stale = timezone.now() - timedelta(
+            seconds=config("REWARD_RECONCILE_AFTER_SECONDS", cast=int, default=300)
+        )
+        queryset = LNPayment.objects.filter(
+            concept=LNPayment.Concepts.WITHREWA, status__in=pending
+        ).filter(
+            Q(last_routing_time__lt=stale)
+            | Q(last_routing_time__isnull=True, created_at__lt=stale)
+        )
+
+        results = {}
+        for lnpayment in queryset:
+            payment_hash = lnpayment.payment_hash
+            try:
+                node = LNNode.track_payment(lnpayment)
+            except Exception as e:
+                results[payment_hash] = f"node lookup failed: {e}"
+                continue
+
+            new_status = node["status"]
+            if new_status is None and lnpayment.expires_at < timezone.now():
+                new_status = LNPayment.Status.FAILRO
+            if new_status not in (LNPayment.Status.SUCCED, LNPayment.Status.FAILRO):
+                continue
+
+            with transaction.atomic():
+                lnpayment = LNPayment.objects.select_for_update().get(pk=payment_hash)
+                if lnpayment.status not in pending:
+                    continue
+                lnpayment.status = new_status
+                robot = Robot.objects.filter(user_id=lnpayment.receiver_id)
+                if new_status == LNPayment.Status.SUCCED:
+                    lnpayment.fee = node["fee"]
+                    lnpayment.preimage = node["preimage"]
+                    lnpayment.save(update_fields=["status", "fee", "preimage"])
+                    robot.update(
+                        claimed_rewards=F("claimed_rewards") + lnpayment.num_satoshis
+                    )
+                    results[payment_hash] = "succeeded"
+                else:
+                    lnpayment.failure_reason = node["failure_reason"]
+                    lnpayment.save(update_fields=["status", "failure_reason"])
+                    refund = lnpayment.num_satoshis
+                    if lnpayment.routing_budget_ppm > 0:
+                        refund += int(lnpayment.routing_budget_sats)
+                    robot.update(earned_rewards=F("earned_rewards") + refund)
+                    results[payment_hash] = f"failed, {refund} Sats refunded"
+
+        return results
 
     @classmethod
     def compute_proceeds(cls, order):

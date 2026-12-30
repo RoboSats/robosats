@@ -153,7 +153,8 @@ they mutate — see `api/AGENTS.md` for the endpoint/state-machine context)
 - `withdraw_rewards(user, invoice, routing_budget_ppm)`: needs `earned_rewards >= 1`; sets
   `earned_rewards` to `0` before attempting payment; re-credits the original gross amount
   on a confirmed FAILRO failure; ambiguous or in-flight outcomes leave it at `0` (double-spend
-  prevention). `routing_budget_ppm=None` **or** `routing_budget_ppm=0` both fall back to the
+  prevention) until `reconcile_reward_withdrawals` resolves them (below).
+  `routing_budget_ppm=None` **or** `routing_budget_ppm=0` both fall back to the
   coordinator fee floor: `max(sats * PROPORTIONAL_ROUTING_FEE_LIMIT,
   MIN_FLAT_ROUTING_FEE_LIMIT_REWARD)` — the budget is not deducted from `num_satoshis` in
   either case. A positive `routing_budget_ppm` deducts the budget from `num_satoshis` (integer
@@ -161,6 +162,20 @@ they mutate — see `api/AGENTS.md` for the endpoint/state-machine context)
   counts gross outflow — `num_satoshis + routing_budget_sats` — from past withdrawals so a
   high routing budget cannot inflate spending beyond the cap. `ClaimRewardSerializer` enforces
   `0 ≤ routing_budget_ppm ≤ 100_000` matching the `LNPayment` model validator.
+- `reconcile_reward_withdrawals()` (Celery beat, every 5 min): `pay_invoice` runs inside the
+  HTTP request, so a worker killed mid-payment (gunicorn's default `--timeout` is 30 s, the
+  same as the old `REWARDS_TIMEOUT_SECONDS` default) leaves the `WITHREWA` row in VALIDI/FLIGHT
+  with `earned_rewards` already at `0`. Rows older than `REWARD_RECONCILE_AFTER_SECONDS`
+  (default 300, counted from `last_routing_time`, which `withdraw_rewards` sets on creation;
+  `created_at` for older rows) are looked up with `LNNode.track_payment`. SUCCEEDED → SUCCED
+  and `claimed_rewards += num_satoshis` (same as the normal success path). FAILED, or never
+  initiated by the node and the invoice already expired → FAILRO and `earned_rewards` gets
+  back `num_satoshis` (+ `routing_budget_sats` when the robot chose a positive
+  `routing_budget_ppm`; integer division may leave that 1 sat short of the original
+  balance, never over). Anything else (in flight, not initiated but invoice still valid,
+  node unreachable) is left for the next run. The row is re-read under `select_for_update`
+  and only changed while still VALIDI/FLIGHT, so the credit happens once. The age threshold
+  keeps it away from a withdrawal whose request is still running.
 - `summarize_trade(order, user)`: valid only for `SUC`/`PAY`/`FAI`. Computes per-role
   `trade_fee_percent` from `FEE`/`MAKER_FEE_SPLIT` and bond size in sats/percent.
 

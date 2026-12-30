@@ -131,6 +131,14 @@ def follow_send_payment(hash):
     return results
 
 
+@shared_task(name="reconcile_reward_withdrawals", time_limit=600, soft_time_limit=595)
+def reconcile_reward_withdrawals():
+    """Settles reward withdrawals left in flight by an interrupted request"""
+    from api.logics import Logics
+
+    return Logics.reconcile_reward_withdrawals()
+
+
 @shared_task(name="send_devfund_donation", time_limit=300, soft_time_limit=295)
 def send_devfund_donation(order_id, proceeds, reason):
     """Sends a fraction of order.proceeds via keysend as donation to the
