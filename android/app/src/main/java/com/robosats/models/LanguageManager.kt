@@ -36,7 +36,8 @@ object LanguageManager {
         "cs",    // Czech
         "th",    // Thai
         "ca",    // Catalan
-        "eu"     // Basque
+        "eu",    // Basque
+        "fa"     // Persian (Farsi)
     )
 
     fun init(context: MainActivity) {
