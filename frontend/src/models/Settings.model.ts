@@ -19,7 +19,8 @@ export type Language =
   | 'sv'
   | 'sw'
   | 'zh-SI'
-  | 'zh-TR';
+  | 'zh-TR'
+  | 'fa';
 
 class BaseSettings {
   constructor() {
