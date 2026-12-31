@@ -31,6 +31,7 @@ const menuLanuguages = [
   { name: 'ภาษาไทย', i18nCode: 'th', flag: Flags.TH },
   { name: 'Català', i18nCode: 'ca', flag: CataloniaFlag },
   { name: 'Euskara', i18nCode: 'eu', flag: BasqueCountryFlag },
+  { name: 'فارسی', i18nCode: 'fa', flag: Flags.IR },
 ];
 
 interface SelectLanguageProps {
