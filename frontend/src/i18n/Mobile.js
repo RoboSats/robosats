@@ -20,6 +20,7 @@ import translationSW from '../../static/locales/sw.json';
 import translationSV from '../../static/locales/sv.json';
 import translationZHsi from '../../static/locales/zh-SI.json';
 import translationZHtr from '../../static/locales/zh-TR.json';
+import translationFA from '../../static/locales/fa.json';
 
 const config = {
   resources: {
@@ -40,6 +41,7 @@ const config = {
     sv: { translations: translationSV },
     'zh-SI': { translations: translationZHsi },
     'zh-TR': { translations: translationZHtr },
+    fa: { translations: translationFA },
   },
   fallbackLng: 'en',
   debug: false,
