@@ -1182,6 +1182,15 @@ class Logics:
         )
         return False, new_error(1021)
 
+    @staticmethod
+    def _clear_collab_cancel_requests(order, why):
+        if not (order.maker_asked_cancel or order.taker_asked_cancel):
+            return
+        order.maker_asked_cancel = False
+        order.taker_asked_cancel = False
+        order.save(update_fields=["maker_asked_cancel", "taker_asked_cancel"])
+        order.log(f"Pending collaborative cancellation requests were cleared: {why}")
+
     @classmethod
     def collaborative_cancel(cls, order):
         if order.status not in [Order.Status.WFI, Order.Status.CHA]:
@@ -1699,6 +1708,9 @@ class Logics:
                 order.save(update_fields=["is_fiat_sent"])
 
                 order.log("Buyer confirmed 'fiat sent'")
+                cls._clear_collab_cancel_requests(
+                    order, "the buyer confirmed 'fiat sent'"
+                )
 
             # If seller and fiat was sent, SETTLE ESCROW AND PAY BUYER INVOICE
             elif cls.is_seller(order, user):
@@ -1750,6 +1762,7 @@ class Logics:
         order.is_fiat_sent = False
         order.reverted_fiat_sent = True
         order.save(update_fields=["is_fiat_sent", "reverted_fiat_sent"])
+        cls._clear_collab_cancel_requests(order, "the buyer reverted 'fiat sent'")
 
         order.log(
             f"Buyer Robot({user.robot.id},{user.username}) reverted the confirmation of 'fiat sent'"
