@@ -20,6 +20,7 @@ external call (config lookups, HTTP session, file I/O) is mocked via `unittest.m
 | `test_payout_safety.py` | `payout_problem()` gates, `follow_send_payment` hold behaviour, `withdraw_rewards` rate limits (cooldown + global daily max) |
 | `test_open_dispute.py` | `Logics.open_dispute()` — full custody path on expired CHA order (escrow + both bonds settled, status DIS, notification fired, no auto-resolution); guards that `automatic_dispute_resolution` no longer exists; invalid-status (error 1013) and too-early (error 1054) rejection paths |
 | `test_dispute_statement.py` | `Logics.dispute_statement()` — wrong-status (error 1014), char limits (errors 2001/2000, both boundaries accepted), maker/taker statement storage, both-statements → WFR transition, and a JSON attach-logs payload (plaintext + embedded PGP ciphertext) accepted as statement |
+| `test_collab_cancel.py` | Collaborative cancel requests around 'fiat sent' — a pending `maker/taker_asked_cancel` is cleared by `confirm_fiat` (buyer) and `undo_confirm_fiat_sent`, so after the undo the other side's cancel only registers a new request (order stays CHA); a new request + acceptance still cancels (CCA); cancel still refused in FSE (error 1021); no save/log when nothing is pending |
 
 - `test_utils.py` detail: `get_exchange_rates` (rate aggregation, asserts median across
   mocked API responses), `weighted_median`, `validate_pgp_keys`/`verify_signed_message`

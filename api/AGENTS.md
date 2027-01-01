@@ -151,6 +151,12 @@ and `api/models/AGENTS.md`'s **Trade economics**).
 - `cancel_order()` / `collaborative_cancel()` — branches per status; post-escrow
   collaborative cancel is **always free** (see Product intent — `oas_schemas.py`'s "future
   cost" text is stale)
+- `_clear_collab_cancel_requests()` — `maker_asked_cancel`/`taker_asked_cancel` are cleared
+  when the buyer confirms 'fiat sent' and again when it is undone (`FSE → CHA`). Cancel is
+  refused in FSE, so a request made before it must not survive the undo: back in CHA the
+  other side's cancel would otherwise accept it at once and return the escrow to the seller
+  while the fiat may already be paid. After the undo a cancel needs a new request and its
+  acceptance.
 - `open_dispute()` / `dispute_statement()` — dispute flow; every timeout-dispute settles
   escrow and both bonds to the coordinator immediately (full custody path, no auto-resolution;
   char limits for statements: see Traps)
